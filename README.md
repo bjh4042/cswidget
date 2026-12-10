@@ -6,7 +6,7 @@
 [최신 릴리스](https://github.com/bjh4042/cswidget/releases/latest)에서 `Chamssaem-Lesson-Kit-Setup-x.y.z-x64.exe`를 받아 설치하세요.
 한 번 설치하면 새 버전은 자동으로 받아 적용됩니다.
 
-## 새 버전 배포
+## 새 버전 배포 (자동)
 1. `package.json`의 `version`을 올려 main에 커밋·푸시합니다.
 2. GitHub Actions(release)가 그 버전의 릴리스가 없으면 Windows에서 빌드해 `v버전` 릴리스에 설치 파일, `latest.yml`, `.blockmap`을 올립니다.
 3. 설치된 앱은 이 릴리스를 보고 자동으로 업데이트합니다.

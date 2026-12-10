@@ -89,7 +89,7 @@
         "provider": "github",
         "owner": "bjh4042",
         "repo": "cswidget",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   },
