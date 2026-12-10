@@ -315,7 +315,9 @@ function mergeRecords(previous, incoming, now) {
       thumbnail:item.thumbnail ?? old?.thumbnail,
       duration:item.duration ?? old?.duration,
       requirements:item.requirements ?? old?.requirements,
-      firstSeen: old?.firstSeen ?? now - (item.order ?? 0) * 1000
+      firstSeen: old?.firstSeen ?? now - (item.order ?? 0) * 1000,
+      // 대강 센 날짜('3년 전')는 RSS에서 정확한 날짜가 오면 지웁니다.
+      dateApprox: item.published && !item.dateOnly && !item.dateApprox ? undefined : (item.dateApprox ?? old?.dateApprox)
     });
   }
   return [...records.values()].sort((a,b) => (storageDate(b) - storageDate(a)) || (b.firstSeen - a.firstSeen)).slice(0, 6000);

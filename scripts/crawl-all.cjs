@@ -134,12 +134,43 @@ function fromAgo(text, now = Date.now()) {
   return now - Number(match[1]) * unit;
 }
 
+// 올린 날짜 알아내기: ① 재생 정보(player) ② 영상 정보(next)의 '2023. 5. 3.' ③ 영상 페이지. 앞에서 되면 뒤는 묻지 않습니다.
+const method = { player:0, next:0, page:0, none:0 };
+let innertube = { version:'2.20241201.00.00', key:null };
+function koreanDate(text) {
+  const match = /(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/.exec(text ?? '') ?? /(\d{4})-(\d{2})-(\d{2})/.exec(text ?? '');
+  return match ? Date.parse(`${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}T12:00:00+09:00`) : NaN;
+}
+async function ask(endpoint, extra) {
+  const body = await get(`https://www.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false${innertube.key ? `&key=${innertube.key}` : ''}`, {
+    method:'POST', headers:{ 'Content-Type':'application/json', 'X-Youtube-Client-Name':'1', 'X-Youtube-Client-Version':innertube.version },
+    body:JSON.stringify({ context:{ client:{ clientName:'WEB', clientVersion:innertube.version, hl:'ko', gl:'KR' } }, ...extra })
+  }, 2).catch(() => null);
+  try { return JSON.parse(body ?? 'null'); } catch { return null; }
+}
 async function uploadDate(id) {
-  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=ko&gl=KR`, {}, 2).catch(() => null);
+  const player = await ask('player', { videoId:id });
+  const micro = player?.microformat?.playerMicroformatRenderer;
+  let value = koreanDate(micro?.publishDate ?? micro?.uploadDate);
+  if (Number.isFinite(value)) { method.player += 1; return value; }
+  const next = await ask('next', { videoId:id });
+  const texts = [];
+  (function find(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.videoPrimaryInfoRenderer?.dateText) texts.push(node.videoPrimaryInfoRenderer.dateText.simpleText ?? '');
+    if (node.dateText?.simpleText) texts.push(node.dateText.simpleText);
+    for (const child of Object.values(node)) find(child);
+  })(next);
+  value = koreanDate(texts.find((text) => koreanDate(text)));
+  if (Number.isFinite(value)) { method.next += 1; return value; }
+  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=ko&gl=KR`, { headers:{ Cookie:'CONSENT=YES+1' } }, 2).catch(() => null);
   const raw = /"uploadDate":"([^"]+)"/.exec(html ?? '')?.[1] ?? /"publishDate":"([^"]+)"/.exec(html ?? '')?.[1]
     ?? /itemprop="uploadDate" content="([^"]+)"/.exec(html ?? '')?.[1];
-  const value = raw ? Date.parse(raw.length === 10 ? `${raw}T12:00:00+09:00` : raw) : NaN;
-  return Number.isFinite(value) ? value : null;
+  value = raw ? Date.parse(raw.length === 10 ? `${raw}T12:00:00+09:00` : raw) : NaN;
+  if (Number.isFinite(value)) { method.page += 1; return value; }
+  method.none += 1;
+  if (method.none <= 2) console.log(`  날짜 못 찾음 ${id}: player=${player ? Object.keys(player).slice(0, 6).join(',') : '없음'} playability=${player?.playabilityStatus?.status ?? '-'}`);
+  return null;
 }
 
 const cacheDir = path.join(__dirname, '..', '.crawl-cache');
@@ -158,6 +189,7 @@ async function crawlYoutube() {
   if (!page) throw new Error('업로드 목록을 받지 못했어요');
   const version = /"INNERTUBE_CLIENT_VERSION":"([^"]+)"/.exec(page)?.[1] ?? '2.20241201.00.00';
   const key = /"INNERTUBE_API_KEY":"([^"]+)"/.exec(page)?.[1];
+  innertube = { version, key };
   let found = walk(initialData(page));
   const videos = [...found.videos];
   let token = found.tokens.at(-1);
@@ -197,14 +229,16 @@ async function crawlYoutube() {
   };
   await Promise.all(Array.from({ length:8 }, worker));
   writeDates(known);
+  console.log(`  날짜 알아낸 방법: ${JSON.stringify(method)}`);
   const records = [];
   let exact = 0;
   for (const [order, video] of videos.entries()) {
     if (!video.playable || !video.title) continue;
     const recent = fromRss.get(video.id);
     let published = recent?.published ?? known[video.id] ?? null;
+    const dateApprox = !published;
     if (published) exact += 1; else published = fromAgo(video.ago);
-    records.push({ id:video.id, title:decode(video.title).trim(), published, description:recent?.description ?? '',
+    records.push({ id:video.id, title:decode(video.title).trim(), published, ...(dateApprox ? { dateApprox:true } : {}), description:recent?.description ?? '',
       requirements:recent?.requirements, duration:video.duration, order, firstSeen:0 });
   }
   console.log(`  정확한 올린 날짜 ${exact}개 / 전체 ${records.length}개`);

@@ -78,7 +78,7 @@ function choice(item, iso, year, month) {
 
 // 올린 날짜 분석: 몇 해 전 이맘때(앞뒤 3주) 올린 수업 자료는 그 시기에 쓰던 자료일 가능성이 높습니다.
 function sameSeasonBefore(item, iso) {
-  if (!item.published || item.category === '채널 소식') return null;
+  if (!item.published || item.dateApprox || item.category === '채널 소식') return null;
   const posted = koreaDate(new Date(item.published));
   const age = Math.round((Date.parse(iso) - Date.parse(posted)) / days);
   if (age < 300) return null;

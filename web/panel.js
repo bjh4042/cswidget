@@ -163,8 +163,9 @@ function iconButton(text, className, label, onClick) {
 }
 
 // 올린 날짜: 일주일 안이면 '오늘·어제·n일 전', 그 뒤로는 '12월 7일', 해가 다르면 '2025년 6월'.
-function uploaded(published) {
+function uploaded(published, approx) {
   if (!published || !view?.date) return '';
+  if (approx) { const years = Math.round((Date.parse(view.date) - published) / (365 * 86400000)); return years >= 1 ? `약 ${years}년 전` : ''; }
   const day = new Date(published + 9 * 3600000).toISOString().slice(0, 10);
   const age = Math.round((Date.parse(view.date) - Date.parse(day)) / 86400000);
   if (age <= 0) return '오늘 올림';
@@ -187,7 +188,7 @@ function itemRow(item) {
   for (const tag of tags) headline.append(textNode('span',tag,'tag-pill'));
   headline.append(textNode('strong',rest));
   const data = [item.timing,item.part ? `${item.part}편` : '',item.mediaType ?? item.subject,item.origin,
-    uploaded(item.published),item.resume > 0 ? `${timestamp(item.resume)}부터` : ''];
+    uploaded(item.published,item.dateApprox),item.resume > 0 ? `${timestamp(item.resume)}부터` : ''];
   info.append(headline,textNode('small',[...new Set(data.filter(Boolean))].join(' · ')));
   const action = textNode('span',icon,'action');
   action.title = actionText;

@@ -89,7 +89,7 @@ function youtubeCard(video, related) {
   return {
     ...withMonths(classify(video), fields), ...shown, id:video.id, description:video.description || fields.subtitle || '',
     source:related ?? `https://www.youtube.com/watch?v=${video.id}`,
-    origin:'공식 유튜브', video:video.id, published:video.published, duration:video.duration, requirements:video.requirements, clean:info.clean
+    origin:'공식 유튜브', video:video.id, published:video.published, dateApprox:video.dateApprox, duration:video.duration, requirements:video.requirements, clean:info.clean
   };
 }
 
