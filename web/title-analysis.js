@@ -117,7 +117,17 @@ export function analyzeTitle(raw, published) {
 }
 
 // 같은 내용을 블로그와 유튜브에 함께 올린 경우를 찾습니다: 올린 날이 가깝고 제목 낱말이 많이 겹치면 같은 자료.
+const wordCache = new Map();
 function words(text) {
+  const key = String(text);
+  const cached = wordCache.get(key);
+  if (cached) return cached;
+  if (wordCache.size > 20000) wordCache.clear();
+  const made = wordsOf(key);
+  wordCache.set(key, made);
+  return made;
+}
+function wordsOf(text) {
   return new Set(String(text).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
     .filter((word) => word.length >= 2 && !/^(만들기|활동|안내|수업|자료|참쌤스쿨|우리|함께|하기)$/.test(word)));
 }

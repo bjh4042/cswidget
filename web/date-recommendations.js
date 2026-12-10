@@ -68,7 +68,26 @@ function issuedFor(item, year, month) {
   return { accepted:!item.year || item.year === year, dated:false };
 }
 
+// 오래된 글은 해가 갈수록 조금씩 뒤로: 같은 크리스마스 자료라면 올해 글이 먼저 나옵니다.
 function choice(item, iso, year, month) {
+  const match = choiceOf(item, iso, year, month);
+  if (!match || !item.published) return match;
+  const years = Math.floor((Date.parse(iso) - item.published) / (365 * days));
+  return years > 0 ? { ...match, score:match.score - Math.min(5, years) * 2 } : match;
+}
+
+// 올린 날짜 분석: 몇 해 전 이맘때(앞뒤 3주) 올린 수업 자료는 그 시기에 쓰던 자료일 가능성이 높습니다.
+function sameSeasonBefore(item, iso) {
+  if (!item.published || item.category === '채널 소식') return null;
+  const posted = koreaDate(new Date(item.published));
+  const age = Math.round((Date.parse(iso) - Date.parse(posted)) / days);
+  if (age < 300) return null;
+  const years = Math.round(age / 365);
+  const shifted = Math.abs(age - years * 365);
+  return shifted <= 21 ? { score:46 - shifted / 7, timing:`${years}년 전 이맘때 올린 자료`, dateKind:'시기별 수업' } : null;
+}
+
+function choiceOf(item, iso, year, month) {
   const edition = issuedFor(item,year,month);
   if (!edition.accepted) return null;
   const words = [item.title,item.originalTitle,item.topic,...(item.aliases ?? [])].filter(Boolean).join(' ');
@@ -99,7 +118,10 @@ function choice(item, iso, year, month) {
   if (routines.some((rule) => rule.pattern.test(words)) || item.months?.length) return null;
   const age = item.published ? Math.round((Date.parse(iso)-Date.parse(koreaDate(new Date(item.published))))/days) : Infinity;
   if (age >= 0 && age <= 30) return {score:40-age/3,timing:'최근 공개된 수업 자료',dateKind:'바로 쓰는 수업'};
-  if (item.category?.includes('교과') || item.app) return {score:20,timing:'연중 활용 가능한 자료',dateKind:'바로 쓰는 수업'};
+  const before = sameSeasonBefore(item, iso);
+  if (before) return before;
+  // 1년 넘은 글은 시기가 맞을 때만 추천합니다(연중 자료로 마구 섞이지 않게).
+  if ((item.category?.includes('교과') && age <= 365) || item.app) return {score:20,timing:'연중 활용 가능한 자료',dateKind:'바로 쓰는 수업'};
   return null;
 }
 

@@ -103,9 +103,18 @@ export function buildFeedCards(state, curated, today) {
   }
   const youtube = state.youtube.records.map((video) => youtubeCard(video, linked.get(video.id)));
   // 블로그 글에 영상이 들어 있지 않아도, 올린 날이 가깝고 제목이 같으면 같은 자료로 묶습니다.
+  // 전체 글을 다 넣어도 빠르게: 날짜순으로 둔 블로그 글 중 앞뒤 12일 안의 글만 비교합니다.
+  const byDate = blog.filter((post) => post.published).sort((a, b) => a.published - b.published);
+  const near = (time) => {
+    let low = 0, high = byDate.length;
+    while (low < high) { const mid = (low + high) >> 1; if (byDate[mid].published < time - 12 * day) low = mid + 1; else high = mid; }
+    const out = [];
+    for (let index = low; index < byDate.length && byDate[index].published <= time + 12 * day; index++) out.push(byDate[index]);
+    return out;
+  };
   for (const card of youtube) {
     if (linked.has(card.video)) { card.paired = true; continue; }
-    const post = blog.find((entry) => sameContent(card, entry));
+    const post = card.published ? near(card.published).find((entry) => sameContent(card, entry)) : null;
     if (!post) continue;
     card.paired = true;
     card.source = post.source;
@@ -118,13 +127,19 @@ export function buildFeedCards(state, curated, today) {
   const secondary = (item) => (item.lang === 'en' && koreanSeries.has(item.series)) || (item.variant === 'Inst.' && vocal.has(item.clean));
   const knownSourced = new Set(curated.map(({ source }) => source));
   const knownVideo = new Set(curated.flatMap(({ video }) => video ? [video] : []));
-  const cutoff = Date.parse(today) - 365 * day;
+  // 블로그 전체 글을 넣었으므로 오래된 글도 후보로 둡니다. 시기가 맞는지는 날짜 추천(dateRecommendations)이 가립니다.
+  const blogVideos = new Set(blog.flatMap((post) => [post.video, ...(post.moreVideos ?? [])]).filter(Boolean));
   const recommendations = [...curated];
+  const knownTitle = new Set(curated.map((item) => item.title.replace(/\s+/g, '')));
   const feed = [...youtube, ...blog].sort((a,b) => (b.published ?? 0) - (a.published ?? 0));
   for (const item of feed) {
-    if (item.category === '채널 소식' || (item.published && item.published < cutoff)) continue;
-    if (secondary(item) || (item.origin === '공식 유튜브' && item.paired && blog.some((post) => post.video === item.video || post.moreVideos?.includes(item.video)))) continue;
+    if (item.category === '채널 소식') continue;
+    if (secondary(item) || (item.origin === '공식 유튜브' && item.paired && blogVideos.has(item.video))) continue;
     if (item.video ? knownVideo.has(item.video) : knownSourced.has(item.source)) continue;
+    // 해마다 같은 제목으로 다시 올린 글은 가장 최근 것 하나만 추천합니다.
+    const titleKey = (item.clean ?? item.title).replace(/\s+/g, '');
+    if (knownTitle.has(titleKey)) continue;
+    knownTitle.add(titleKey);
     if (item.video) knownVideo.add(item.video);
     else knownSourced.add(item.source);
     recommendations.push(item);

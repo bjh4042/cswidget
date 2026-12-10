@@ -59,10 +59,13 @@ function mergeSearch(groups) {
   return [...merged.values()];
 }
 
-function unreadSources(state, seen) {
+// 새 자료: 아직 열지 않았고, 올린 지 45일이 안 된 것만 셉니다(전체 목록에 든 예전 글이 '새 자료'로 쌓이지 않게).
+const unreadWindow = 45 * 24 * 60 * 60 * 1000;
+function unreadSources(state, seen, now = Date.now()) {
   return Object.fromEntries(Object.keys(sources).map((source) => {
     const history = new Set(seen[source] ?? []);
-    return [source,(state[source]?.records ?? []).filter(({id}) => !history.has(id)).map(({id}) => id)];
+    return [source,(state[source]?.records ?? []).filter(({id, published}) => !history.has(id)
+      && (source === 'tools' || !published || now - published < unreadWindow)).map(({id}) => id)];
   }));
 }
 

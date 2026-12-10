@@ -318,7 +318,7 @@ function mergeRecords(previous, incoming, now) {
       firstSeen: old?.firstSeen ?? now - (item.order ?? 0) * 1000
     });
   }
-  return [...records.values()].sort((a,b) => (storageDate(b) - storageDate(a)) || (b.firstSeen - a.firstSeen)).slice(0, 1000);
+  return [...records.values()].sort((a,b) => (storageDate(b) - storageDate(a)) || (b.firstSeen - a.firstSeen)).slice(0, 6000);
 }
 
 async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, log = console, onChange = () => {}, firstDelay = 0 } = {}) {
@@ -339,12 +339,15 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
       }
     }
   }
-  let state = {
-    blog: { ...blank(), ...seed.blog, ...cached.blog },
-    youtube: { ...blank(), ...seed.youtube, ...cached.youtube },
-    tools: { ...blank(), ...seed.tools, ...cached.tools },
-    songs: { ...blank(), ...seed.songs, ...cached.songs }
+  // 새 버전에 든 전체 목록(seed)과 이 PC가 모아 둔 목록(cache)을 합칩니다. 같은 글은 이 PC에 있는 것이 우선입니다.
+  const combine = (key) => {
+    const merged = { ...blank(), ...seed[key], ...cached[key] };
+    if (key !== 'tools' && seed[key]?.records?.length && cached[key]?.records?.length) {
+      merged.records = mergeRecords(seed[key].records.map((record) => ({ ...record, dateOnly:true })), cached[key].records, 0);
+    }
+    return merged;
   };
+  let state = { blog:combine('blog'), youtube:combine('youtube'), tools:combine('tools'), songs:combine('songs') };
   let active = null;
   let lastAttempt = 0;
 

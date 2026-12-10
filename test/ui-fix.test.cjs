@@ -129,3 +129,32 @@ test('영상·노래 창 페이지가 불러오는 모든 스크립트를 내부
   visit('app.js');
   assert.ok(seen.has('title-analysis.js'));
 });
+
+test('전체 글 모으기: 분류 주소, 유튜브 목록 읽기, n년 전 날짜', () => {
+  const { categoryLinks, walk, fromAgo } = require('../scripts/crawl-all.cjs');
+  const links = categoryLinks('<a href="/category/%EC%B0%B8%EC%8C%A4%EC%8A%A4%EC%BF%A8%20%EC%97%90%EB%93%80%EB%B0%95%EC%8A%A4">에듀박스</a><a href="/category/%EC%B0%B8%EC%8C%A4%EC%8A%A4%EC%BF%A8%20%EC%97%90%EB%93%80%EB%B0%95%EC%8A%A4/%ED%98%91%EB%8F%99%EB%AF%B8%EC%88%A0">협동미술</a>');
+  assert.deepEqual(links.map(([, name]) => name), ['참쌤스쿨 에듀박스', '참쌤스쿨 에듀박스/협동미술']);
+  const found = walk({ a:[{ playlistVideoRenderer:{ videoId:'abcdefghijk', title:{ runs:[{ text:'눈사람' }] }, videoInfo:{ runs:[{ text:'조회수 1천회' }, { text:' • ' }, { text:'2년 전' }] } } },
+    { continuationItemRenderer:{ continuationEndpoint:{ continuationCommand:{ token:'NEXT' } } } }] });
+  assert.equal(found.videos[0].title, '눈사람');
+  assert.deepEqual(found.tokens, ['NEXT']);
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  assert.equal(Math.round((now - fromAgo(found.videos[0].ago, now)) / 31536e6), 2);
+});
+
+test('시기 추천: 몇 해 전 이맘때 올린 글, 오래된 크리스마스 글은 올해 것 뒤로', async () => {
+  const { dateRecommendations } = await import('../web/date-recommendations.js');
+  const at = (iso) => Date.parse(`${iso}T03:00:00Z`);
+  const items = [
+    { id:'a', title:'눈 결정 관찰 활동', category:'교과교육', subject:'과학', grades:[], published:at('2023-12-12'), source:'https://chamssaem.com/1' },
+    { id:'b', title:'봄꽃 관찰 활동', category:'교과교육', subject:'과학', grades:[], published:at('2023-04-12'), source:'https://chamssaem.com/2' },
+    { id:'c', title:'크리스마스 카드 만들기', category:'계기교육', subject:'미술', grades:[], published:at('2021-12-01'), source:'https://chamssaem.com/3' },
+    { id:'d', title:'크리스마스 트리 꾸미기', category:'계기교육', subject:'미술', grades:[], published:at('2026-12-01'), source:'https://chamssaem.com/4' }
+  ];
+  const picks = dateRecommendations(items, '2026-12-10');
+  const ids = picks.map((item) => item.id);
+  assert.ok(ids.includes('a'));
+  assert.match(picks.find((item) => item.id === 'a').timing, /3년 전 이맘때/);
+  assert.ok(!ids.includes('b'));
+  assert.ok(ids.indexOf('d') < ids.indexOf('c'));
+});
