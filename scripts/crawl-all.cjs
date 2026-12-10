@@ -142,6 +142,16 @@ async function uploadDate(id) {
   return Number.isFinite(value) ? value : null;
 }
 
+const cacheDir = path.join(__dirname, '..', '.crawl-cache');
+const datesFile = path.join(cacheDir, 'video-dates.json');
+function readDates() {
+  try { return JSON.parse(fs.readFileSync(datesFile, 'utf8')); } catch { return {}; }
+}
+function writeDates(dates) {
+  fs.mkdirSync(cacheDir, { recursive:true });
+  fs.writeFileSync(datesFile, JSON.stringify(dates));
+}
+
 async function crawlYoutube() {
   console.log('유튜브 전체 영상 모으는 중…');
   const page = await get(`https://www.youtube.com/playlist?list=${uploads}&hl=ko&gl=KR`);
@@ -169,17 +179,33 @@ async function crawlYoutube() {
   // RSS(최근 15개)는 정확한 날짜와 설명이 있어 먼저 씁니다. 나머지는 영상 페이지에서 올린 날짜를 읽습니다.
   const rss = await get(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`).then((xml) => (xml ? parseVideos(xml) : [])).catch(() => []);
   const fromRss = new Map(rss.map((item) => [item.id, item]));
+  // 올린 날짜는 바뀌지 않으므로 지난번에 알아낸 날짜를 다시 씁니다(.crawl-cache, GitHub Actions 캐시에 보관).
+  const known = readDates();
+  const missing = videos.filter((video) => video.playable && !fromRss.has(video.id) && !known[video.id]).map((video) => video.id);
+  console.log(`  올린 날짜를 새로 알아볼 영상 ${missing.length}개 (지난번에 알아 둔 것 ${Object.keys(known).length}개)`);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < missing.length) {
+      const id = missing[next++];
+      const value = await uploadDate(id);
+      if (value) known[id] = value;
+      done += 1;
+      if (done % 100 === 0) { console.log(`  영상 날짜 ${done}/${missing.length}`); writeDates(known); }
+      await pause(150);
+    }
+  };
+  await Promise.all(Array.from({ length:8 }, worker));
+  writeDates(known);
   const records = [];
   let exact = 0;
   for (const [order, video] of videos.entries()) {
     if (!video.playable || !video.title) continue;
     const recent = fromRss.get(video.id);
-    let published = recent?.published ?? await uploadDate(video.id);
+    let published = recent?.published ?? known[video.id] ?? null;
     if (published) exact += 1; else published = fromAgo(video.ago);
     records.push({ id:video.id, title:decode(video.title).trim(), published, description:recent?.description ?? '',
       requirements:recent?.requirements, duration:video.duration, order, firstSeen:0 });
-    if (!recent) await pause(300);
-    if ((order + 1) % 50 === 0) console.log(`  영상 날짜 ${order + 1}/${videos.length}`);
   }
   console.log(`  정확한 올린 날짜 ${exact}개 / 전체 ${records.length}개`);
   records.sort((a, b) => (b.published ?? 0) - (a.published ?? 0));
