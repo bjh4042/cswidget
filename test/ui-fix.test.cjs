@@ -112,3 +112,20 @@ test('추천 목록: 블로그·영상 같은 자료는 하나만, 영어판·�
   assert.ok(!cards.recommendations.some((item) => item.title.includes('13기')));
   assert.equal(cards.youtube[2].title, '[도·시·락] 눈사람 노래 · 반주');
 });
+
+test('영상·노래 창 페이지가 불러오는 모든 스크립트를 내부 서버가 내어 줍니다', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const web = path.join(__dirname, '..', 'web');
+  const served = new Set([...fs.readFileSync(path.join(__dirname, '..', 'server.cjs'), 'utf8').matchAll(/\['\/([\w./-]+)',/g)].map((m) => m[1]));
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    assert.ok(served.has(file), `${file}을 서버가 내어 주지 않아요`);
+    const code = fs.readFileSync(path.join(web, file), 'utf8');
+    for (const m of code.matchAll(/(?:import|from)\s*\(?\s*['"]\.\/([\w.-]+\.js)['"]/g)) visit(m[1]);
+  };
+  visit('app.js');
+  assert.ok(seen.has('title-analysis.js'));
+});

@@ -11,6 +11,7 @@ const publicFiles = new Map([
   ['/play-timer.js', ['play-timer.js', 'text/javascript; charset=utf-8']],
   ['/catalog.js', ['catalog.js', 'text/javascript; charset=utf-8']],
   ['/feed-cards.js', ['feed-cards.js', 'text/javascript; charset=utf-8']],
+  ['/title-analysis.js', ['title-analysis.js', 'text/javascript; charset=utf-8']],
   ['/recommend.js', ['recommend.js', 'text/javascript; charset=utf-8']],
   ['/assets/logo.png', ['assets/logo.png', 'image/png']],
   ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', 'font/woff2']]
