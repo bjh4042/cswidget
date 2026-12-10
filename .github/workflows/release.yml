@@ -36,6 +36,14 @@ jobs:
         if: steps.check.outputs.skip == 'false'
       - run: npm test
         if: steps.check.outputs.skip == 'false'
+      - name: 버전 태그 만들기
+        if: steps.check.outputs.skip == 'false'
+        shell: bash
+        run: |
+          tag="v${{ steps.check.outputs.version }}"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            git tag "$tag" && git push origin "$tag"
+          fi
       - name: 빌드하고 릴리스에 올리기
         if: steps.check.outputs.skip == 'false'
         run: npm run release
