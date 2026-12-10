@@ -1,0 +1,114 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decode } = require('../feeds.cjs');
+const { placePopup } = require('../popup-position.cjs');
+
+test('RSS 제목의 &bull; 같은 문자가 제대로 바뀝니다', () => {
+  assert.equal(decode('[12월 도&bull;시&bull;락]'), '[12월 도•시•락]');
+  assert.equal(decode('A &amp;bull; B'), 'A • B');
+  assert.equal(decode('&laquo;책&raquo; &hellip;'), '«책» …');
+});
+
+test('메뉴 창은 잰 내용 높이에 맞추고 화면 안에 둡니다', () => {
+  const work = { x:0, y:0, width:1600, height:900 };
+  const anchor = { x:1500, y:800, width:84, height:84 };
+  const placed = placePopup(anchor, work, 'menu', 1, 471);
+  assert.equal(placed.bounds.height, 471);
+  assert.ok(placed.bounds.y + placed.bounds.height <= 900);
+  const tall = placePopup(anchor, work, 'menu', 1, 2000);
+  assert.ok(tall.bounds.height <= 900);
+});
+
+test('GitHub 최신 릴리스 페이지의 태그로 새 버전을 알아냅니다', async () => {
+  const { checkForUpdate } = require('../update-check.cjs');
+  const page = 'https://github.com/bjh4042/cswidget/releases/latest';
+  const fetcher = async () => ({ ok:true, status:200, url:'https://github.com/bjh4042/cswidget/releases/tag/v0.13.0' });
+  const found = await checkForUpdate({ fetcher, url:page, current:'0.12.3', fallbackPage:'https://chamssaem.com/' });
+  assert.equal(found.status, 'available');
+  assert.equal(found.version, '0.13.0');
+  assert.equal(found.url, 'https://github.com/bjh4042/cswidget/releases/tag/v0.13.0');
+  const same = await checkForUpdate({ fetcher, url:page, current:'0.13.0' });
+  assert.equal(same.status, 'latest');
+  const none = async () => ({ ok:true, status:200, url:'https://github.com/bjh4042/cswidget/releases' });
+  await assert.rejects(checkForUpdate({ fetcher:none, url:page, current:'0.12.3' }));
+});
+
+test('새 자료를 하나 열면 그 자료만 봤음으로 바뀝니다', () => {
+  const { seenAfterOpening } = require('../desktop-records.cjs');
+  const state = {
+    blog:{ records:[{ id:'1', videos:['v1'] }, { id:'2' }] },
+    youtube:{ records:[{ id:'v1' }, { id:'v2' }] },
+    tools:{ records:[{ id:'t', url:'https://a.example/' }] }
+  };
+  const seen = { blog:[], youtube:[], tools:[] };
+  const afterBlog = seenAfterOpening(state, seen, 'blog:/2');
+  assert.deepEqual(afterBlog.blog, ['2']);
+  assert.deepEqual(afterBlog.youtube, []);
+  // 블로그 글에 든 영상을 열면 그 글과 채널 영상 둘 다 봤음
+  const afterVideo = seenAfterOpening(state, seen, 'video:v1');
+  assert.deepEqual(afterVideo.blog, ['1']);
+  assert.deepEqual(afterVideo.youtube, ['v1']);
+  assert.equal(seenAfterOpening(state, afterVideo, 'video:v1'), null);
+  assert.deepEqual(seenAfterOpening(state, seen, 'https://a.example/').tools, ['t']);
+});
+
+test('지역 찾기: 서울, 한 글자, 초성, 시도+시', () => {
+  const { findRegions } = require('../regions-kr.cjs');
+  assert.equal(findRegions('서울')[0].label, '서울특별시');
+  assert.equal(findRegions('서울시')[0].label, '서울특별시');
+  assert.equal(findRegions('천')[0].label, '천안시, 충청남도');
+  assert.equal(findRegions('천아')[0].label, '천안시, 충청남도');
+  assert.ok(findRegions('ㅊㅇ').some((region) => region.label === '천안시, 충청남도'));
+  assert.equal(findRegions('충남 천안')[0].label, '천안시, 충청남도');
+  assert.equal(findRegions('경기 광주')[0].label, '광주시, 경기도');
+  assert.equal(findRegions('분당')[0].label, '성남시, 경기도');
+  assert.equal(findRegions('해운대구')[0].label, '해운대구, 부산광역시');
+  assert.ok(findRegions('충남').length >= 5);
+});
+
+test('제목 정돈: 이모지·부제·말머리·달 읽기', async () => {
+  const { analyzeTitle, sameContent } = await import('../web/title-analysis.js');
+  const dec = Date.parse('2026-12-01T00:00:00Z');
+  assert.equal(analyzeTitle('[참쌤스쿨 에듀박스]🍁오일파스텔 낙엽 액자 만들기🍁').title, '[에듀박스] 오일파스텔 낙엽 액자 만들기');
+  const ipad = analyzeTitle('무료 앱인 Apple 교실을 사용한 직관적인 학급 제어 | | iPad 오해 해소 3/5');
+  assert.equal(ipad.clean, '무료 앱인 Apple 교실을 사용한 직관적인 학급 제어');
+  assert.equal(ipad.part, '3/5');
+  const song = analyzeTitle('[9월 도·시·락🍱] 더도말고 덜도말고 한가위만 같아라(Inst.)');
+  assert.deepEqual([song.series, song.months, song.variant], ['도·시·락', [9], 'Inst.']);
+  const news = analyzeTitle('26.12~1월 영양소식지(12월 제철 식재료)', dec);
+  assert.deepEqual([news.series, news.months, news.year], ['참미료', [12, 1], 2026]);
+  assert.equal(analyzeTitle('2026년 1월 환경달력', dec).year, 2026);
+  assert.equal(analyzeTitle('왓츠인마이에코 1월호', dec).year, 2027);
+  assert.equal(analyzeTitle('참쌤스쿨 13기 모집').notice, true);
+  assert.equal(analyzeTitle("[Teacher Cham's School] Word Scramble").lang, 'en');
+  const a = { ...analyzeTitle('[에듀박스] 오일파스텔 낙엽 액자 만들기'), published:dec };
+  const b = { ...analyzeTitle('[참쌤스쿨 에듀박스]🍁오일파스텔 낙엽 액자 만들기🍁'), published:dec + 86400000 };
+  assert.equal(sameContent(a, b), true);
+  assert.equal(sameContent(a, { ...b, published:dec + 40 * 86400000 }), false);
+});
+
+test('추천 목록: 블로그·영상 같은 자료는 하나만, 영어판·반주판은 빼고, 소식은 추천에서 제외', async () => {
+  const { buildFeedCards } = await import('../web/feed-cards.js');
+  const day = Date.parse('2026-12-05T00:00:00Z');
+  const state = {
+    blog:{ records:[
+      { id:'1', title:'[에듀박스] 오일파스텔 낙엽 액자 만들기', published:day, categories:['참쌤스쿨 에듀박스'] },
+      { id:'2', title:'참쌤스쿨 13기 모집', published:day, categories:['참쌤스쿨 교육 자료'] }
+    ] },
+    youtube:{ records:[
+      { id:'v1', title:'[참쌤스쿨 에듀박스]🍁오일파스텔 낙엽 액자 만들기🍁', published:day + 3600000 },
+      { id:'v2', title:'[12월 도·시·락🍱] 눈사람 노래(음원)', published:day },
+      { id:'v3', title:'[12월 도·시·락🍱] 눈사람 노래(Inst.)', published:day },
+      { id:'v4', title:'[December Do·Si·Rak] Snowman Song', published:day }
+    ] }
+  };
+  const cards = buildFeedCards(state, [], '2026-12-09');
+  const keys = cards.recommendations.map((item) => item.video ?? item.source);
+  assert.equal(cards.blog[0].video, 'v1');
+  assert.equal(keys.filter((key) => key === 'v1').length, 1);
+  assert.ok(keys.includes('v2'));
+  assert.ok(!keys.includes('v3'));
+  assert.ok(!keys.includes('v4'));
+  assert.ok(!cards.recommendations.some((item) => item.title.includes('13기')));
+  assert.equal(cards.youtube[2].title, '[도·시·락] 눈사람 노래 · 반주');
+});

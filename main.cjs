@@ -1,0 +1,1638 @@
+const { app, BrowserWindow, session:electronSession, clipboard, dialog, globalShortcut, ipcMain, nativeTheme, Menu, nativeImage, screen, shell, Tray, net, powerMonitor } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startServer } = require('./server.cjs');
+const { placePopup, placeBubble } = require('./popup-position.cjs');
+const { playlist } = require('./feeds.cjs');
+const { sources, quietTime, koreaMinutes, clockLabel, preferGrade, toggleFavorite, recordKey, mergeSearch, unreadSources, historyEntry, unreadKeysOf, seenAfterOpening,
+  semesterKey, semesterLabel, recordUsage, relatedItems, kindOf } = require('./desktop-records.cjs');
+const { createLog } = require('./app-log.cjs');
+const { linkDecision, withUtm } = require('./external-links.cjs');
+const { checkForUpdate, isNewer } = require('./update-check.cjs');
+const { dockSide, dockedBounds } = require('./badge-dock.cjs');
+const { roundedShape, roundedRectShape } = require('./window-shape.cjs');
+const { searchRegions, currentWeather, validRegion } = require('./weather.cjs');
+const { parseMaterials } = require('./materials.cjs');
+const qrcode = require('qrcode-generator');
+const packageInfo = require('./package.json');
+
+const title = '참쌤스쿨 수업서랍';
+const sizes = { small: 66, normal: 84, large: 106 };
+const asset = (...parts) => path.join(__dirname, 'web', ...parts);
+const allowedSources = new Set(['chamssaem.com', 'www.dolearn.ai']);
+const appDirectory = path.resolve(__dirname);
+const windows = process.platform === 'win32';
+const appId = 'com.chamssaem.lessonkit';
+const portablePath = app.isPackaged && windows && process.env.PORTABLE_EXECUTABLE_FILE;
+// 최적화 2번: Windows 시작 때 켜진 것을 알 수 있게 --startup 인자를 붙여 등록합니다.
+const loginCommand = { path:portablePath || process.execPath, args:app.isPackaged ? ['--startup'] : [appDirectory,'--startup'] };
+const launchedAtLogin = process.argv.includes('--startup');
+const loginDelay = launchedAtLogin ? 45000 : 0;
+let badge, panel, tray, site, settingsPath, dragging, models;
+const classModeShortcut = 'Control+Alt+H';
+const searchShortcut = 'Control+Alt+K';
+const fontScales = [[1,'보통'],[1.15,'크게'],[1.3,'아주 크게']];
+const morningTimes = [510, 520, 530, 540];
+const quietStarts = [510, 520, 540];
+const quietEnds = [730, 780, 830, 870, 890, 940, 990];
+let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:'daily', quiet:false,
+  quietStart:540, quietEnd:870, hideBadgeInQuiet:false, myGrade:0, seen:{}, history:[], favorites:[], trustedHosts:[],
+  fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
+  morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
+  region:null, snowEffect:true, acrylic:true };
+let panelReady = false;
+let badgeReady = false;
+let mode = '';
+let group = 'all';
+let returnRoute;
+let focusRequest;
+let session = 0;
+let bubbleTimer;
+let notice = '';
+let cache;
+let serial = 0;
+let quitting = false;
+// 영상 창과 노래 창을 따로 둡니다. 차곡차곡 노래를 틀어 둔 채 다른 영상을 열어도 노래가 끊기지 않게 합니다.
+const players = { video:{ win:null, playback:null }, music:{ win:null, playback:null } };
+function slotOf(sender, frame) {
+  return Object.values(players).find((slot) => slot.win && !slot.win.isDestroyed() && slot.win.webContents === sender
+    && (!frame || frame === sender.mainFrame)) ?? null;
+}
+let playbackSerial = 0;
+let unreadView;
+let timerMinutes = 0;
+let lessonDate = '';
+let quietHidden = false;
+let quietOverride = false;
+let updateInfo = { status:'idle' };
+let pickOffset = 0;
+let pickDate = '';
+let searchRequest = null;
+let shareWindow;
+let welcome;
+let badgeDot = null;
+let peekTimer;
+let specialPick = null;
+let bubbleHeight = 300;
+let menuHeight = 0;
+let weatherInfo = null;
+let snowPreviewUntil = 0;
+let panelAcrylic = false;
+const materialsCache = new Map();
+// 시안 ⑥: Windows 11 22H2(빌드 22621) 이상에서만 반투명(아크릴) 바탕을 씁니다.
+// v0.12.2: 반투명(acrylic)은 Windows 11에서 창 둘레에 회색 상자가 생겨 꺼 둡니다.
+const acrylicSupported = false;
+let bubbleAction = null;
+
+app.setName(title);
+app.setPath('userData', path.join(app.getPath('appData'), 'ChamssaemLessonKit'));
+if (windows) app.setAppUserModelId(appId);
+const log = createLog(path.join(app.getPath('userData'), 'logs'));
+let crashShown = false;
+process.on('uncaughtException', (error) => {
+  log.error('uncaught', error);
+  try { flushSettings(); } catch { /* 설정 경로가 아직 없을 수 있음 */ }
+  if (!crashShown && app.isReady()) {
+    crashShown = true;
+    dialog.showErrorBox(title, `예상하지 못한 오류가 생겼어요.\n로고 오른쪽 클릭 → 도움말 → 문제 정보 복사로 내용을 보내 주세요.\n\n${error.message}`);
+  }
+});
+process.on('unhandledRejection', (reason) => log.error('unhandled rejection', reason instanceof Error ? reason : String(reason)));
+app.on('render-process-gone', (_event, _contents, details) => log.error('renderer gone', details));
+app.on('child-process-gone', (_event, details) => log.warn('child process gone', details));
+
+// 개선 14번: 위치뿐 아니라 모든 설정이 들어 있으므로 settings.json으로 이름을 바꾸고 schema 번호를 붙였습니다.
+// 0.9.0의 position.json이 있으면 한 번 옮겨 오고 지웁니다.
+function readSettings() {
+  try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')); }
+  catch { /* 새 파일이 없으면 예전 파일을 확인 */ }
+  const legacy = path.join(path.dirname(settingsPath), 'position.json');
+  try {
+    const old = JSON.parse(fs.readFileSync(legacy, 'utf8'));
+    old.migratedFrom = 'position.json';
+    log.info('settings migrated from position.json');
+    return old;
+  } catch { return {}; }
+}
+
+function removeLegacySettings() {
+  const legacy = path.join(path.dirname(settingsPath), 'position.json');
+  try { if (fs.existsSync(settingsPath) && fs.existsSync(legacy)) fs.unlinkSync(legacy); }
+  catch (error) { log.warn('Could not remove position.json:', error.message); }
+}
+
+function saveSettings() {
+  try {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    const temporary = `${settingsPath}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(settings));
+    fs.renameSync(temporary,settingsPath);
+  } catch (error) {
+    log.warn('Could not save launcher settings:', error.message);
+  }
+}
+
+function theme() {
+  return settings.theme === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : settings.theme;
+}
+
+function logoIcon(currentTheme) {
+  return nativeImage.createFromPath(asset('assets',currentTheme === 'dark' ? 'launcher-dark.png' : 'launcher.png'));
+}
+
+function positionBadge(x, y) {
+  const width = sizes[settings.size];
+  const { workArea } = screen.getDisplayMatching({ x, y, width, height:width });
+  return {
+    x: Math.min(Math.max(x, workArea.x), Math.max(workArea.x, workArea.x + workArea.width - width)),
+    y: Math.min(Math.max(y, workArea.y), Math.max(workArea.y, workArea.y + workArea.height - width)),
+    width, height:width
+  };
+}
+
+// 최적화 1번: 맞춤법 검사를 끕니다. 켜져 있으면 Google 서버에서 사전을 내려받고 창마다 메모리를 더 씁니다.
+function webWindowOptions(preload) {
+  return { contextIsolation:true, sandbox:true, nodeIntegration:false, spellcheck:false, ...(preload ? { preload } : {}) };
+}
+
+function localWindow(win) {
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action:'deny' }));
+}
+
+function todayView() {
+  const date = models.koreaDate();
+  const selectedDate = lessonDate || date;
+  const state = site.feeds.snapshot();
+  const tools = state.tools?.records ?? [];
+  const songs = state.songs?.records ?? [];
+  const slot = models.songSlot();
+  if (cache?.date === date && cache.blog === state.blog.records && cache.youtube === state.youtube.records
+    && cache.tools === tools && cache.songs === songs && cache.slot === slot && cache.history === settings.history
+    && cache.selectedDate === selectedDate && cache.favorites === settings.favorites && cache.myGrade === settings.myGrade) {
+    return { ...cache.view, state };
+  }
+  const cards = models.buildFeedCards(state, models.catalog, date);
+  const ranked = models.rank(cards.recommendations, date);
+  const toolsCards = models.appCards(tools,date);
+  const songCards = models.songMenu(songs,date,slot,playlist);
+  const details = ({item,timing}) => ({ ...item, timing:timing?.label });
+  const all = mergeSearch({recommended:ranked.map(details),blog:cards.blog,youtube:cards.youtube,tools:toolsCards,songs:songCards});
+  const grade = settings.myGrade;
+  // 소비 7번: 이번 주(월~금) 계기교육·시기별 자료를 한 꾸러미로 묶습니다.
+  // 주말에는 다음 주, 평일에는 오늘부터 금요일까지를 봅니다. 날짜 표시는 오늘 기준으로 맞춥니다.
+  const anchorDay = weekday(date) >= 5 ? new Date(Date.parse(date) + (7 - weekday(date)) * 86400000).toISOString().slice(0,10) : date;
+  const weekDays = models.weekOf(anchorDay).slice(0,5).map(({iso}) => iso).filter((iso) => iso >= date);
+  const dayNames = ['월','화','수','목','금'];
+  const bundle = new Map();
+  for (const kind of ['계기교육','시기별 수업']) {
+    for (const day of weekDays) {
+      for (const item of models.dateRecommendations(all,day,8)) {
+        if (item.dateKind !== kind || bundle.has(recordKey(item))) continue;
+        const label = day === date ? item.timing : `${dayNames[weekday(day)]}요일 수업 · ${String(item.timing ?? '').split('·')[0].trim()}`;
+        bundle.set(recordKey(item),{ ...item, timing:label });
+      }
+    }
+  }
+  const dateItems = preferGrade(models.dateRecommendations(all,selectedDate),grade);
+  const todayItems = selectedDate === date ? dateItems : preferGrade(models.dateRecommendations(all,date),grade);
+  const groups = {
+    week:preferGrade([...bundle.values()],grade).slice(0,8),
+    all:preferGrade(all,grade),
+    date:dateItems,
+    계기교육:preferGrade(ranked.filter(({item}) => item.category === '계기교육').map(details),grade),
+    교과교육:preferGrade(ranked.filter(({item}) => item.category === '교과교육').map(details),grade),
+    blog:cards.blog,
+    youtube:cards.youtube,
+    tools:preferGrade(toolsCards,grade),
+    songs:songCards,
+    recent:settings.history.map(({item,position,opened}) => ({...item,resume:position,opened})),
+    favorites:settings.favorites.map(({item,key}) => ({...item,resume:settings.history.find((entry) => entry.key === key)?.position ?? 0}))
+  };
+  const favoriteKeys = new Set(settings.favorites.map(({key}) => key));
+  const entry = ranked.find(({timing}) => timing) ?? ranked.find(({item}) => item.published) ?? ranked[0];
+  // 편의 6번: 오늘의 추천 후보를 여러 개 두고 '다른 추천'으로 넘깁니다.
+  const candidates = (todayItems.length ? todayItems : entry ? [details(entry)] : []).slice(0,12)
+    .map((item, index) => ({...item,id:`today:${index}`}));
+  const items = new Map();
+  for (const [group, entries] of Object.entries(groups)) {
+    groups[group] = entries.flatMap((entry) => {
+      const item = { ...entry, id:`${group}:${entry.id}`, sources:entry.sources ?? (group in sources ? [group] : []),
+        favorite:favoriteKeys.has(recordKey(entry)) };
+      items.set(item.id, item);
+      // A blog article can include several videos. Keep each playable in the compact menu.
+      return [item, ...(item.moreVideos ?? []).map((video, index) => {
+        const extra = { ...item, id:`${item.id}:${video}`, title:`${item.title} · 영상 ${index + 2}`, video };
+        items.set(extra.id, extra);
+        return extra;
+      })];
+    });
+  }
+  for (const candidate of candidates) {
+    candidate.favorite = favoriteKeys.has(recordKey(candidate));
+    items.set(candidate.id, candidate);
+  }
+  const toolPick = groups.tools[0] ?? null;
+  const week = models.weekOf(selectedDate);
+  const view = { date, selectedDate, candidates, toolPick, groups, items, week, version:++serial };
+  cache = { view, date, selectedDate, blog:state.blog.records, youtube:state.youtube.records, tools, songs, slot,
+    history:settings.history, favorites:settings.favorites, myGrade:settings.myGrade };
+  return { ...view, state };
+}
+
+function syncLabel(state) {
+  if (state.syncing) return '새 자료와 앱 확인 중…';
+  const labels = [];
+  const failed = [];
+  const seedOnly = [];
+  for (const [key,name] of Object.entries(sources)) {
+    const feed = state[key];
+    if (!feed) continue;
+    if (feed.status === 'error') {
+      failed.push(name);
+      if (!feed.checked) seedOnly.push(name);
+    }
+    else if (feed.status === 'gap') labels.push(`${name} 일부 기간 확인 필요`);
+    else if (feed.checked) labels.push(`${name} ${new Intl.DateTimeFormat('ko-KR',{
+      timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'
+    }).format(feed.checked)} 확인`);
+    else seedOnly.push(name);
+  }
+  // 개선 15번: 한 번도 새로 받지 못한 출처는 '최신'이 아니라 내장 기본 목록이라고 기준일과 함께 알립니다.
+  if (failed.length) labels.unshift(`${failed.length === Object.keys(sources).length ? '자료' : failed.join('·')} 연결 실패`);
+  const sameNames = seedOnly.length && seedOnly.every((name) => failed.includes(name));
+  if (seedOnly.length) labels.push(`${sameNames ? '' : `${seedOnly.join('·')} `}기본 목록${state.seedDate ? `(${state.seedDate.replaceAll('-','.')} 기준)` : ''}`);
+  return labels.join(' · ') || '저장된 자료';
+}
+
+function unseen(state) {
+  if (unreadView && unreadView.seen === settings.seen
+    && Object.keys(sources).every((name) => unreadView.sources[name] === state[name]?.records)) return unreadView.data;
+  const ids = unreadSources(state,settings.seen);
+  const counts = Object.fromEntries(Object.entries(ids).map(([key,list]) => [key,list.length]));
+  const keys = new Set();
+  for (const [type, entries] of Object.entries(ids)) {
+    const incoming = new Set(entries);
+    for (const item of state[type]?.records ?? []) {
+      if (incoming.has(item.id)) for (const key of unreadKeysOf(type, item)) keys.add(key);
+    }
+  }
+  const total = Object.values(counts).reduce((sum,count) => sum+count,0);
+  const signature = Object.entries(ids).map(([type,list]) => `${type}:${[...list].sort().join(',')}`).join('|');
+  const data = {ids,counts,keys,total,signature};
+  unreadView = { data, seen:settings.seen, sources:Object.fromEntries(Object.keys(sources).map((name) => [name,state[name]?.records])) };
+  return data;
+}
+
+function markSeen(selected) {
+  const state = site.feeds.snapshot();
+  const groups = selected === 'all' ? Object.keys(sources) : [selected];
+  const seen = {...settings.seen};
+  for (const type of groups) if (type in sources) seen[type] = (state[type]?.records ?? []).map(({id}) => id);
+  updateSettings({seen});
+  drawPanel();
+  refreshBadgeDot();
+}
+
+// 편의 17번: 하단 상태를 점 색(초록·주황·빨강)과 짧은 글로 요약합니다. 자세한 내용은 마우스를 올리면 보입니다.
+function statusInfo(state) {
+  if (state.syncing) return { level:'busy', short:'확인 중…' };
+  const feeds = Object.keys(sources).map((key) => state[key]).filter(Boolean);
+  const failed = feeds.filter((feed) => feed.status === 'error').length;
+  const checked = feeds.map((feed) => feed.checked).filter(Boolean);
+  if (failed === feeds.length) return { level:'error', short:'연결 안 됨 · 기본 목록' };
+  if (failed) return { level:'warn', short:'일부 연결 실패' };
+  if (!checked.length) return { level:'warn', short:'기본 목록' };
+  if (feeds.some((feed) => feed.status === 'gap')) return { level:'warn', short:'일부 기간 확인 필요' };
+  return { level:'ok', short:`${new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(Math.max(...checked))} 확인` };
+}
+
+function currentPick(view) {
+  if (pickDate !== view.date) { pickDate = view.date; pickOffset = 0; }
+  return view.candidates.length ? view.candidates[pickOffset % view.candidates.length] : null;
+}
+
+// 시안 ①: 시간대에 맞는 첫인사
+function greeting() {
+  const minute = koreaMinutes();
+  if (minute < 11 * 60) return '좋은 아침이에요, 선생님!';
+  if (minute < 17 * 60) return '오후도 힘내세요, 선생님!';
+  return '오늘도 수고 많으셨어요, 선생님!';
+}
+
+// 날씨: 지역을 고른 경우에만 받아 오고, 눈이 오면 대화창에 눈을 내립니다.
+function snowActive() {
+  if (Date.now() < snowPreviewUntil) return true;
+  return Boolean(settings.snowEffect && weatherInfo?.snowing && Date.now() - weatherInfo.checked < 3 * 60 * 60 * 1000);
+}
+
+function weatherView() {
+  if (!settings.region || !weatherInfo) return null;
+  const place = settings.region.label.split(',')[0];
+  return { text:`${place} · ${weatherInfo.label}${weatherInfo.temp === null ? '' : ` ${weatherInfo.temp}°`}`, snowing:weatherInfo.snowing };
+}
+
+async function refreshWeather() {
+  if (!validRegion(settings.region)) { weatherInfo = null; return; }
+  try {
+    const before = weatherInfo?.snowing;
+    weatherInfo = await currentWeather((url, options) => net.fetch(url, options), settings.region);
+    log.info(`weather ${weatherInfo.code}`);
+    if (before !== weatherInfo.snowing || mode) drawPanel();
+  } catch (error) {
+    log.warn('weather failed:', error.message);
+  }
+}
+
+function previewSnow() {
+  snowPreviewUntil = Date.now() + 30000;
+  showPanel('menu');
+  setTimeout(() => drawPanel(), 30500);
+}
+
+// 시안 ⑥: 메뉴·목록 창만 반투명. 말풍선 알림은 투명 창이라 그대로 둡니다.
+function applyPanelMaterial(bounds) {
+  if (!acrylicSupported || !panel || panel.isDestroyed()) return;
+  const want = Boolean(settings.acrylic) && (mode === 'menu' || mode === 'list');
+  try {
+    if (want !== panelAcrylic) {
+      panel.setBackgroundMaterial(want ? 'acrylic' : 'none');
+      panelAcrylic = want;
+    }
+    const scale = settings.fontScale;
+    panel.setShape(want
+      ? roundedRectShape(bounds.width, bounds.height, { left:Math.round(12 * scale), top:Math.round(9 * scale), right:Math.round(12 * scale), bottom:Math.round(10 * scale) }, Math.round(15 * scale))
+      : [{ x:0, y:0, width:bounds.width, height:bounds.height }]);
+  } catch (error) {
+    log.warn('acrylic unavailable:', error.message);
+    panelAcrylic = false;
+  }
+}
+
+function quietActive() {
+  return settings.quiet && quietTime(new Date(),settings.quietStart,settings.quietEnd);
+}
+
+function drawPanel() {
+  if (!site || !panelReady || !mode || !badge.isVisible()) return;
+  const anchor = badge.getBounds();
+  const work = screen.getDisplayMatching(anchor).workArea;
+  const placement = mode === 'bubble'
+    ? placeBubble(anchor, work, bubbleHeight, settings.fontScale, settings.dock)
+    : placePopup(anchor, work, mode, settings.fontScale, mode === 'menu' ? menuHeight : 0);
+  const view = todayView();
+  const unread = unseen(view.state);
+  const status = statusInfo(view.state);
+  updateBadgeDot(unread.total);
+  const current = panel.getBounds();
+  if (Object.keys(placement.bounds).some((key) => current[key] !== placement.bounds[key])) panel.setBounds(placement.bounds);
+  applyPanelMaterial(placement.bounds);
+  panel.webContents.send('panel:view', {
+    items:mode === 'list' ? view.groups[group].map((item) => ({...item, fresh:unread.keys.has(recordKey(item))})) : [],
+    today:specialPick ?? currentPick(view), pickCount:specialPick ? 0 : view.candidates.length, bubbleAction,
+    usageText:usageSummary(), toolPick:view.toolPick, version:view.version, timerMinutes,
+    lessonDate:view.selectedDate, date:view.date, week:mode === 'list' && group === 'date' ? view.week : [],
+    statusLevel:status.level, statusShort:status.short, search:searchRequest,
+    counts:unread.counts,newTotal:unread.total,unreadVersion:unread.signature,notice,
+    syncing:view.state.syncing, status:syncLabel(view.state),
+    theme:theme(), mode, group, session, focusRequest, side:placement.side, arrow:placement.arrow,
+    myGrade:settings.myGrade, favoriteCount:settings.favorites.length,
+    bubble:mode === 'bubble' ? { direction:placement.direction, align:placement.align, tail:placement.tail, tailAt:placement.tailAt } : null,
+    greeting:greeting(), weather:weatherView(), snow:snowActive(), acrylic:panelAcrylic,
+    update:updateInfo.status === 'available' ? {version:updateInfo.version} : null
+  });
+  focusRequest = null;
+  searchRequest = null;
+}
+
+// 편의 15번: 새 자료가 있으면 로고 모서리에 점을 띄웁니다(말풍선을 끈 사람도 알 수 있게).
+// 로고 오른쪽 위 빨간 원에 새 자료 개수를 적습니다(0이면 숨김).
+function updateBadgeDot(total) {
+  const next = Math.max(0, Math.floor(Number(total) || 0));
+  if (!badgeReady || next === badgeDot) return;
+  badgeDot = next;
+  sendBadge('badge:unread', next);
+}
+
+// 다시 만드는 중이거나 닫힌 로고 창에는 신호를 보내지 않습니다(뚝딱 13번 보완).
+function sendBadge(channel, ...values) {
+  if (badge && !badge.isDestroyed() && !badge.webContents.isDestroyed()) badge.webContents.send(channel, ...values);
+}
+
+function hidePanel() {
+  clearTimeout(bubbleTimer);
+  mode = '';
+  specialPick = null;
+  bubbleAction = null;
+  if (panel && !panel.isDestroyed()) panel.hide();
+  if (settings.dock) peekBadge(false);
+  sendBadge('badge:expanded', false);
+  sendBadge('badge:speaking', false);
+}
+
+function showPanel(next, message = '', extra = {}) {
+  if (!badgeReady || quitting) return;
+  specialPick = extra.pick ?? null;
+  bubbleAction = extra.action ?? null;
+  if (quietHidden) { quietHidden = false; quietOverride = true; }
+  if (!badge.isVisible()) badge.showInactive();
+  if (settings.dock) peekBadge(true);
+  if (!mode) badgeMood(next === 'bubble' ? 'hop' : 'gulp');
+  clearTimeout(bubbleTimer);
+  if (!mode) session += 1;
+  mode = next;
+  notice = message;
+  if (!panelReady) return;
+  drawPanel();
+  sendBadge('badge:expanded', next !== 'bubble');
+  sendBadge('badge:speaking', next !== 'list');
+  if (next !== 'bubble') {
+    panel.show();
+    panel.focus();
+  } else {
+    panel.showInactive();
+    bubbleTimer = setTimeout(() => { if (mode === 'bubble' && !panel.isFocused()) hidePanel(); }, 15000);
+  }
+}
+
+function togglePanel() {
+  if (mode === 'menu' || mode === 'list') hidePanel();
+  else showPanel('menu');
+}
+
+function weekday(date) {
+  return (new Date(Date.parse(date)).getUTCDay() + 6) % 7;
+}
+
+// 소비 6번: 평일 아침 정한 시각에 차곡차곡 아침 노래를 권합니다.
+function morningDue(date) {
+  const morning = settings.morningSong;
+  if (!morning?.enabled || settings.lastMorning === date || weekday(date) > 4) return false;
+  const minute = koreaMinutes();
+  return minute >= morning.time && minute < morning.time + 40;
+}
+
+function morningPick(view, date) {
+  const songs = view.groups.songs.filter((item) => item.video || item.playlist);
+  const monday = weekday(date) === 0;
+  return songs.find((item) => monday && /월요일/.test(`${item.title} ${item.topic}`))
+    ?? songs.find((item) => /아침/.test(`${item.title} ${item.topic}`)) ?? songs[0] ?? null;
+}
+
+// 소비 8번: 말풍선 설정과 관계없이(끄기 제외) 새 영상은 썸네일과 함께 바로 알립니다.
+function newVideoNotice(view) {
+  const records = view.state.youtube?.records ?? [];
+  const known = new Set(settings.videoNotified ?? []);
+  const fresh = records.filter(({id}) => !known.has(id));
+  if (!fresh.length) return null;
+  updateSettings({videoNotified:[...fresh.map(({id}) => id), ...(settings.videoNotified ?? [])].slice(0,500)});
+  const newest = view.groups.youtube.find((item) => item.video === fresh[0].id);
+  return newest ? { pick:newest, count:fresh.length } : null;
+}
+
+function notifyToday() {
+  if (!site || !badgeReady || !badge.isVisible() || mode || players.video.win || quietActive()) return;
+  const date = models.koreaDate();
+  if (settings.snoozedDate === date) return;
+  const view = todayView();
+  if (morningDue(date)) {
+    const pick = morningPick(view, date);
+    updateSettings({lastMorning:date});
+    if (pick) { showPanel('bubble','♪ 아침 노래 틀까요?',{pick,action:{label:'노래 더 보기',group:'songs'}}); return; }
+  }
+  if (settings.alertMode === 'off') return;
+  if (weekday(date) === 0 && settings.lastWeekly !== date && view.groups.week.length) {
+    updateSettings({lastWeekly:date,lastDaily:date});
+    showPanel('bubble',`이번 주 꾸러미 ${view.groups.week.length}개가 준비됐어요`,{pick:view.groups.week[0],action:{label:'꾸러미 보기',group:'week'}});
+    return;
+  }
+  const video = newVideoNotice(view);
+  if (video) {
+    showPanel('bubble',video.count > 1 ? `새 영상 ${video.count}편이 올라왔어요` : '새 영상이 올라왔어요',{pick:video.pick,action:{label:'영상 더 보기',group:'youtube'}});
+    return;
+  }
+  if (settings.alertMode === 'daily' && settings.lastDaily !== date) {
+    updateSettings({lastDaily:date});
+    showPanel('bubble');
+  }
+  if (settings.alertMode === 'changes') {
+    const updates = unseen(site.feeds.snapshot());
+    const notified = {};
+    let count = 0;
+    for (const [type,ids] of Object.entries(updates.ids)) {
+      const previous = new Set(settings.notified?.[type] ?? []);
+      count += ids.filter((id) => !previous.has(id)).length;
+      notified[type] = [...new Set([...ids,...previous])].slice(0,1000);
+    }
+    if (count) {
+      updateSettings({notified});
+      showPanel('bubble',`새 자료가 ${count}개 올라왔어요`);
+    }
+  }
+}
+
+function refresh() {
+  site.feeds.sync();
+  drawPanel();
+}
+
+function refreshBadgeDot() {
+  if (site) updateBadgeDot(unseen(site.feeds.snapshot()).total);
+}
+
+function openVideo(item, resume, minutes) {
+  const kind = item.song || item.playlist ? 'music' : 'video';
+  const slot = players[kind];
+  const url = new URL(site.url);
+  const media = item.playlist ? {playlist:item.playlist} : {video:item.video};
+  const token = String(++playbackSerial);
+  slot.playback = { token, key:recordKey(item), video:item.video, item, share:{ title:item.title, url:shareUrl(item) } };
+  url.hash = new URLSearchParams({...media,title:item.title,source:item.source,kind,
+    token,resume:String(resume),minutes:String(minutes),screens:String(screen.getAllDisplays().length)}).toString();
+  if (slot.win && !slot.win.isDestroyed()) {
+    slot.win.loadURL(url.href).catch((error) => log.warn('player load failed', error.message));
+    if (slot.win.isMinimized()) slot.win.restore();
+    slot.win.show();
+    slot.win.focus();
+    return;
+  }
+  // 노래 창은 작게, 화면 왼쪽 아래에 띄워 다른 창과 겹치지 않게 합니다.
+  const work = screen.getDisplayMatching(badge.getBounds()).workArea;
+  const musicBounds = { width:Math.min(560, work.width), height:Math.min(440, work.height) };
+  const current = new BrowserWindow({
+    title:kind === 'music' ? `${title} · 차곡차곡 노래` : title, icon:logoIcon(theme()),
+    ...(kind === 'music' ? { ...musicBounds, x:work.x + 24, y:work.y + work.height - musicBounds.height - 24 } : { width:1120, height:820 }),
+    minWidth:390, minHeight:300, show:false, backgroundColor:'#111f1b', autoHideMenuBar:true,
+    webPreferences:{...webWindowOptions(path.join(__dirname,'player-preload.cjs')),backgroundThrottling:false}
+  });
+  slot.win = current;
+  current.webContents.on('will-navigate', (event) => event.preventDefault());
+  current.webContents.setWindowOpenHandler(({ url:address, referrer }) => {
+    try {
+      const target = new URL(address);
+      if (new URL(referrer.url).origin === new URL(site.url).origin && target.protocol === 'https:'
+        && !target.port && !target.username && !target.password && allowedSources.has(target.hostname)) {
+        shell.openExternal(withUtm(target.href,'player')).catch((error) => log.warn('open failed', error.message));
+      }
+    } catch { /* invalid navigation */ }
+    return { action:'deny' };
+  });
+  current.once('ready-to-show', () => {
+    const other = otherDisplay();
+    if (kind === 'video' && settings.playerDisplay === 'other' && other) placeOnDisplay(current, other, true);
+    if (kind === 'music') current.showInactive(); else current.show();
+  });
+  current.on('closed', () => {
+    if (slot.win !== current) return;
+    slot.win = null;
+    slot.playback = null;
+    if (kind === 'video' && !quitting && badge?.isVisible()) {
+      if (returnRoute?.group) {
+        group = returnRoute.group;
+        focusRequest = returnRoute.id;
+        mode = 'list';
+        showPanel('list');
+      } else showPanel('menu');
+    }
+    if (kind === 'video') returnRoute = null;
+  });
+  current.loadURL(url.href).catch((error) => {
+    log.error('player window failed', error.message);
+    if (current.isDestroyed()) return;
+    current.destroy();
+    dialog.showErrorBox(title, error.message);
+  });
+}
+
+// 편의 1번: 학생 기기로 보낼 수 있게 큰 QR 코드와 주소를 보여 줍니다. QR은 인터넷 없이 앱 안에서 만듭니다.
+function shareUrl(item) {
+  if (item.playlist) return `https://www.youtube.com/playlist?list=${item.playlist}`;
+  if (item.video && (!item.source || item.source.includes('youtube.com/'))) return `https://www.youtube.com/watch?v=${item.video}`;
+  try {
+    const url = new URL(item.source);
+    return url.protocol === 'https:' ? withUtm(url.href,'qr') : null;
+  } catch { return null; }
+}
+
+// 소비 13번: 동료 선생님께 보낼 소개 문구
+function colleagueText(itemTitle, url) {
+  const link = withUtm(url.replace(/([?&])utm_[^&]+/g,'$1').replace(/[?&]+$/,'').replace('?&','?'),'colleague');
+  const page = withUtm(packageInfo.chamssaem?.downloadPage ?? 'https://chamssaem.com/','colleague','app');
+  return `[참쌤스쿨 수업자료] ${itemTitle}\n${link}\n\n참쌤스쿨 '수업서랍' 앱에서 찾았어요. 날짜·학년에 맞는 자료를 골라 줘요.\n앱 받기: ${page}`;
+}
+
+function qrImage(text) {
+  const code = qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  const svg = code.createSvgTag({ cellSize:8, margin:3, scalable:true });
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
+function openShare(itemTitle, url) {
+  if (!url) return;
+  const data = { title:itemTitle, url, qr:qrImage(url), colleague:colleagueText(itemTitle,url) };
+  if (shareWindow && !shareWindow.isDestroyed()) {
+    shareWindow.webContents.send('share:show', data);
+    shareWindow.show();
+    shareWindow.focus();
+    return;
+  }
+  const video = players.video.win;
+  const display = screen.getDisplayMatching(video && !video.isDestroyed() ? video.getBounds() : badge.getBounds());
+  const height = Math.min(720, display.workArea.height - 40);
+  shareWindow = new BrowserWindow({
+    title:`${title} · QR 공유`, icon:logoIcon(theme()), width:Math.round(height * 0.82), height, minWidth:360, minHeight:440,
+    x:Math.round(display.workArea.x + (display.workArea.width - height * 0.82) / 2), y:display.workArea.y + 20,
+    show:false, autoHideMenuBar:true, backgroundColor:'#ffffff', alwaysOnTop:true,
+    webPreferences:webWindowOptions(path.join(__dirname,'share-preload.cjs'))
+  });
+  localWindow(shareWindow);
+  const current = shareWindow;
+  current.webContents.once('did-finish-load', () => { current.webContents.send('share:show', data); current.show(); });
+  current.on('closed', () => { if (shareWindow === current) shareWindow = null; });
+  current.loadFile(asset('share.html')).catch((error) => log.error('share window failed', error.message));
+}
+
+ipcMain.on('share:command', (event, action, value) => {
+  if (!shareWindow || event.sender !== shareWindow.webContents) return;
+  if (action === 'copy' && typeof value === 'string' && value.length < 2000) clipboard.writeText(value);
+  if (action === 'copy-colleague' && typeof value === 'string' && value.length < 2000) clipboard.writeText(value);
+  if (action === 'close') shareWindow.close();
+  if (action === 'fullscreen') shareWindow.setFullScreen(!shareWindow.isFullScreen());
+});
+
+// 편의 8번: 처음 켤 때 내 학년 → 시작 프로그램·글자 크기 → 단축키를 3단계로 안내합니다.
+ipcMain.handle('welcome:regions', async (event, query, live) => {
+  if (!welcome || event.sender !== welcome.webContents) return [];
+  try { return await searchRegions((url, options) => net.fetch(url, options), query, { localOnly:live === true }); }
+  catch (error) { log.warn('region search failed:', error.message); return null; }
+});
+
+function openWelcome(only = '') {
+  if (welcome && !welcome.isDestroyed()) welcome.close();
+  welcome = new BrowserWindow({
+    title:`${title} 시작하기`, icon:logoIcon(theme()), width:520, height:640, resizable:false, minimizable:false,
+    maximizable:false, fullscreenable:false, show:false, autoHideMenuBar:true, backgroundColor:theme() === 'dark' ? '#161c1a' : '#ffffff',
+    webPreferences:webWindowOptions(path.join(__dirname,'welcome-preload.cjs'))
+  });
+  localWindow(welcome);
+  const current = welcome;
+  let finished = false;
+  current.webContents.once('did-finish-load', () => {
+    current.webContents.send('welcome:setup', { theme:theme(), windows, myGrade:settings.myGrade, fontScale:settings.fontScale,
+      startOnLogin:Boolean(settings.startOnLogin), portable:Boolean(portablePath), morningSong:settings.onboarded ? Boolean(settings.morningSong?.enabled) : true,
+      only, region:settings.region });
+    current.show();
+  });
+  current.on('closed', () => {
+    if (welcome === current) welcome = null;
+    if (!finished && !settings.onboarded && !only) {
+      updateSettings({ onboarded:true });
+      if (windows && !settings.startupAsked) updateSettings({ startupAsked:true, startOnLogin:false });
+    }
+  });
+  current.loadFile(asset('welcome.html')).catch((error) => log.error('welcome failed', error.message));
+  ipcMain.removeAllListeners('welcome:done');
+  ipcMain.on('welcome:done', (event, choice) => {
+    if (event.sender !== current.webContents || !choice || typeof choice !== 'object') return;
+    finished = true;
+    const grade = [0,1,2,3,4,5,6].includes(choice.myGrade) ? choice.myGrade : 0;
+    const scale = fontScales.some(([value]) => value === choice.fontScale) ? choice.fontScale : 1;
+    if (choice.only === 'region') {
+      if (choice.region === null || validRegion(choice.region)) updateSettings({ region:choice.region ?? null });
+      refreshWeather();
+      finished = true;
+      current.close();
+      return;
+    }
+    updateSettings({ onboarded:true, myGrade:grade, morningSong:{ ...settings.morningSong, enabled:choice.morningSong === true },
+      region:validRegion(choice.region) ? choice.region : settings.region });
+    refreshWeather();
+    setFontScale(scale);
+    if (windows) setStartup(choice.startOnLogin === true);
+    current.close();
+    showPanel('menu');
+  });
+}
+
+function setFontScale(value) {
+  updateSettings({ fontScale:value });
+  panel?.webContents.setZoomFactor(value);
+  drawPanel();
+}
+
+function openSearch(text = '') {
+  group = 'all';
+  searchRequest = text;
+  showPanel('list');
+}
+
+function openItem(id) {
+  if (typeof id !== 'string') return;
+  const item = todayView().items.get(id);
+  if (!item) return;
+  const key = recordKey(item);
+  const previous = settings.history.find((entry) => entry.key === key);
+  const resume = group === 'recent' && mode === 'list' ? (previous?.position ?? 0) : 0;
+  updateSettings({history:[historyEntry(item,previous),...settings.history.filter((entry) => entry.key !== key)].slice(0,45),
+    usage:recordUsage(settings.usage,item,models.koreaDate())});
+  // 새 자료를 열면 그 자료의 '새' 표시와 로고 숫자가 줄어듭니다.
+  const opened = seenAfterOpening(site.feeds.snapshot(), settings.seen, key);
+  if (opened) { updateSettings({seen:opened}); refreshBadgeDot(); }
+  const minutes = group === 'songs' && mode === 'list' ? timerMinutes : 0;
+  if (item.video || item.playlist) returnRoute = mode === 'list' ? {group,id} : null;
+  hidePanel();
+  if (item.video || item.playlist) {
+    openVideo(item,resume,minutes);
+    return;
+  }
+  let source;
+  try { source = new URL(item.source); } catch { return; }
+  const campaign = mode === 'list' ? ({계기교육:'occasion',교과교육:'subject'}[group] ?? group) : 'today';
+  if (item.app) {
+    openAppLink(withUtm(source.href,'desktop',campaign));
+    return;
+  }
+  if (source.protocol === 'https:' && !source.username && !source.password && !source.port
+    && allowedSources.has(source.hostname)) shell.openExternal(withUtm(source.href,'desktop',campaign)).catch((error) => log.warn('open failed', error.message));
+}
+
+// 개선 6번: 참코딩 앱 주소는 자주 쓰는 배포 도메인이면 바로, 처음 보는 도메인이면 한 번 묻고 엽니다.
+async function openAppLink(href) {
+  const decision = linkDecision(href, settings.trustedHosts);
+  if (decision.action === 'block') {
+    log.warn('blocked app link', href.slice(0,200));
+    return;
+  }
+  if (decision.action === 'ask') {
+    const { response, checkboxChecked } = await dialog.showMessageBox({
+      type:'question', title, buttons:['열기','취소'], defaultId:0, cancelId:1, noLink:true,
+      message:`처음 여는 사이트예요: ${decision.hostname}`,
+      detail:'참코딩 앱 목록에 등록된 수업 앱입니다. 기본 브라우저에서 열까요?',
+      checkboxLabel:'이 사이트는 다시 묻지 않기', checkboxChecked:false
+    });
+    if (response !== 0) return;
+    if (checkboxChecked) updateSettings({trustedHosts:[...new Set([...settings.trustedHosts,decision.hostname])].slice(-200)});
+  }
+  shell.openExternal(href).catch((error) => log.warn('open failed', error.message));
+}
+
+// 편의 2번: 모니터가 두 대 이상이면 영상 창을 전자칠판·TV 쪽 화면에 전체 화면으로 띄웁니다.
+function otherDisplay(from = badge?.getBounds()) {
+  const displays = screen.getAllDisplays();
+  if (displays.length < 2 || !from) return null;
+  const mine = screen.getDisplayMatching(from);
+  return displays.find((display) => display.id !== mine.id) ?? null;
+}
+
+function placeOnDisplay(win, display, fullscreen) {
+  if (win.isFullScreen()) win.setFullScreen(false);
+  const { x, y, width, height } = display.workArea;
+  win.setBounds({ x:x + 40, y:y + 40, width:Math.min(1120,width - 80), height:Math.min(820,height - 80) });
+  if (fullscreen) win.setFullScreen(true);
+}
+
+ipcMain.on('player:window', (event, action) => {
+  const slot = slotOf(event.sender, event.senderFrame);
+  if (!slot) return;
+  const library = slot.win, playback = slot.playback;
+  if (action === 'fullscreen') library.setFullScreen(!library.isFullScreen());
+  if (action === 'display') {
+    const displays = screen.getAllDisplays();
+    if (displays.length < 2) return;
+    const mine = screen.getDisplayMatching(library.getBounds());
+    const next = displays[(displays.findIndex(({id}) => id === mine.id) + 1) % displays.length];
+    placeOnDisplay(library, next, true);
+  }
+  if (action === 'share' && playback?.share) openShare(playback.share.title, playback.share.url);
+});
+
+// 소비 3번: 영상을 다 본 뒤 이어서 볼 자료를 영상 창에 보여 줍니다.
+ipcMain.on('player:related', (event, token) => {
+  const slot = slotOf(event.sender);
+  const library = slot?.win, playback = slot?.playback;
+  if (!slot || playback?.token !== token || !playback.item) return;
+  const view = todayView();
+  const found = relatedItems(playback.item, view.groups.all, 4);
+  const used = new Set([recordKey(playback.item), ...found.map(recordKey)]);
+  for (const item of view.groups.week) {
+    if (found.length >= 4) break;
+    if (!used.has(recordKey(item))) { used.add(recordKey(item)); found.push(item); }
+  }
+  const list = found.map((item) => ({
+    id:item.id, title:item.title, kind:kindOf(item), timing:item.timing ?? item.topic ?? '',
+    thumbnail:item.thumbnail ?? (item.video ? `https://i.ytimg.com/vi/${item.video}/mqdefault.jpg` : '')
+  }));
+  library.webContents.send('player:related', token, list);
+});
+
+ipcMain.on('player:open', (event, id) => {
+  if (!slotOf(event.sender) || typeof id !== 'string' || !/^(all|week):/.test(id)) return;
+  openItem(id);
+});
+
+// 시안 ③: 블로그 글 속 영상이면, 그 글의 첨부파일·자료 링크를 영상 아래에 보여 줍니다.
+function postUrl(item) {
+  try {
+    const url = new URL(item?.source ?? '');
+    return url.protocol === 'https:' && (url.hostname === 'chamssaem.com' || url.hostname === 'www.chamssaem.com') && /^\/\d+$/.test(url.pathname) ? url.href : null;
+  } catch { return null; }
+}
+
+async function postMaterials(url) {
+  const cached = materialsCache.get(url);
+  if (cached && Date.now() - cached.time < 15 * 60 * 1000) return cached.list;
+  const response = await net.fetch(url, { signal:AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const list = parseMaterials(await response.text());
+  materialsCache.set(url, { time:Date.now(), list });
+  return list;
+}
+
+ipcMain.on('player:materials', async (event, token) => {
+  const slot = slotOf(event.sender);
+  const library = slot?.win, playback = slot?.playback;
+  if (!slot || playback?.token !== token) return;
+  const url = postUrl(playback.item);
+  if (!url) return;
+  try {
+    const list = await postMaterials(url);
+    if (slot.playback !== playback || library.isDestroyed()) return;
+    playback.materials = list;
+    playback.downloads = {};
+    library.webContents.send('player:materials', token, list.map(({kind, name, ext, size, detail}, index) => ({ index, kind, name, ext, size, detail })), withUtm(url,'player','materials'));
+  } catch (error) {
+    log.warn('materials failed:', error.message);
+  }
+});
+
+function safeFileName(name) {
+  const cleaned = String(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'download';
+  const folder = app.getPath('downloads');
+  const ext = path.extname(cleaned);
+  const stem = cleaned.slice(0, cleaned.length - ext.length);
+  let candidate = cleaned;
+  for (let index = 1; fs.existsSync(path.join(folder, candidate)) && index < 100; index++) candidate = `${stem} (${index})${ext}`;
+  return path.join(folder, candidate);
+}
+
+ipcMain.on('player:material', (event, token, index, action) => {
+  const slot = slotOf(event.sender);
+  const library = slot?.win, playback = slot?.playback;
+  if (!slot || playback?.token !== token) return;
+  const material = playback.materials?.[index];
+  if (!material) return;
+  if (material.kind === 'link') { openAppLink(withUtm(material.url,'player','materials')); return; }
+  const saved = playback.downloads?.[index];
+  if (saved && action === 'open') { shell.openPath(saved).catch(() => {}); return; }
+  if (saved && action === 'folder') { shell.showItemInFolder(saved); return; }
+  if (playback.downloads[index] === null) return;
+  playback.downloads[index] = null;
+  const current = playback;
+  const contents = library.webContents;
+  electronSession.defaultSession.once('will-download', (_event, download, webContents) => {
+    if (webContents !== contents) return;
+    const target = safeFileName(material.name);
+    download.setSavePath(target);
+    download.on('updated', () => {
+      const total = download.getTotalBytes();
+      if (!contents.isDestroyed()) contents.send('player:download', token, index, 'progress', total ? Math.round(download.getReceivedBytes() / total * 100) : null);
+    });
+    download.once('done', (_done, state) => {
+      if (state === 'completed') current.downloads[index] = target;
+      else delete current.downloads[index];
+      log.info(`download ${state} ${material.ext}`);
+      if (!contents.isDestroyed()) contents.send('player:download', token, index, state === 'completed' ? 'done' : 'failed', path.basename(target));
+    });
+  });
+  contents.downloadURL(material.url);
+});
+
+ipcMain.on('player:progress',(event,token,position,ended) => {
+  const slot = slotOf(event.sender, event.senderFrame);
+  const playback = slot?.playback;
+  if (!slot || playback?.token !== token || !playback.video || !Number.isFinite(position)) return;
+  const current = settings.history.find((entry) => entry.key === playback.key);
+  if (!current || (!ended && position < 4)) return;
+  const next = ended ? 0 : Math.floor(Math.max(0,Math.min(position,86400)));
+  if (next === current.position) return;
+  updateSettings({history:settings.history.map((entry) => entry === current ? {...entry,position:next} : entry)});
+});
+
+function applyTheme() {
+  sendBadge('badge:theme', theme());
+  tray?.setImage(logoIcon(nativeTheme.shouldUseDarkColors ? 'dark' : 'light').resize({width:24,height:24}));
+  drawPanel();
+}
+
+// 최적화 5번: 설정 저장을 1.5초씩 모아서 한 번에 씁니다(영상 이어보기 위치가 8초마다 바뀌기 때문). 끌 때는 바로 저장합니다.
+let saveTimer = null;
+function updateSettings(changes) {
+  settings = { ...settings, ...changes };
+  if (!saveTimer) saveTimer = setTimeout(flushSettings, 1500);
+}
+
+function flushSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (settingsPath) saveSettings();
+}
+
+function startupStatus() {
+  const status = app.getLoginItemSettings(loginCommand);
+  const entry = status.launchItems?.find((item) => item.name === appId && item.scope === 'user');
+  return { registered:status.openAtLogin, approved:entry?.enabled !== false };
+}
+
+function setStartup(enabled, approved = true) {
+  const target = JSON.stringify(loginCommand);
+  try {
+    app.setLoginItemSettings({ ...loginCommand, name:appId, openAtLogin:enabled, enabled:approved });
+    const confirmed = startupStatus().registered === enabled;
+    updateSettings({ startOnLogin:enabled, startupAsked:true, startupTarget:confirmed ? target : null });
+    log.info(`startup ${enabled ? 'on' : 'off'}${confirmed ? '' : ' (not confirmed)'}`);
+  } catch (error) {
+    log.warn('Could not configure Windows startup:',error.message);
+  }
+}
+
+// 개선 1번: 묻지 않고 시작 프로그램에 넣지 않습니다. 이미 켜 둔 사람만 exe 위치가 바뀌었을 때 새 위치로 다시 등록합니다.
+function configureStartup() {
+  if (!windows || !settings.startupAsked || !settings.startOnLogin) return;
+  if (settings.startupTarget !== JSON.stringify(loginCommand)) setStartup(true,startupStatus().approved);
+}
+
+async function askStartup() {
+  if (!windows || settings.startupAsked || quitting) return;
+  const portableNote = portablePath ? '\n\n포터블 버전은 exe 파일을 다른 폴더로 옮기면, 옮긴 뒤 한 번 실행할 때 새 위치로 다시 등록돼요.' : '';
+  const { response } = await dialog.showMessageBox({
+    type:'question', title, buttons:['함께 켜기','켜지 않기'], defaultId:0, cancelId:1, noLink:true,
+    message:'Windows를 켤 때 수업서랍도 함께 켤까요?',
+    detail:`나중에 로고를 오른쪽 클릭 → "Windows 시작할 때 켜기"에서 언제든 바꿀 수 있어요.${portableNote}`
+  });
+  setStartup(response === 0);
+}
+
+function badgeMenu() {
+  const visible = badge.isVisible();
+  const startup = windows ? startupStatus() : null;
+  const launch = startup ? [{
+    label:'Windows 시작할 때 켜기',type:'checkbox',checked:startup.registered && startup.approved,
+    click:(item) => setStartup(item.checked)
+  }] : [];
+  const quietRange = `${clockLabel(settings.quietStart)}–${clockLabel(settings.quietEnd)}`;
+  const update = updateInfo.status === 'ready' ? [
+    { label:`새 버전 ${updateInfo.version} 지금 적용 (다시 시작)`, click:() => applyUpdateNow() },
+    { type:'separator' }
+  ] : updateInfo.status === 'available' ? [
+    { label:`새 버전 ${updateInfo.version} 받기`, click:() => openUpdatePage() },
+    { type:'separator' }
+  ] : updateInfo.status === 'downloading' ? [
+    { label:`새 버전 ${updateInfo.version} 받는 중…`, enabled:false },
+    { type:'separator' }
+  ] : [];
+  return Menu.buildFromTemplate([
+    ...update,
+    { label:'자료 메뉴 펼치기',click:() => showPanel('menu') },
+    { label:'이번 주 꾸러미',click:() => { group = 'week'; showPanel('list'); } },
+    { label:'오늘의 추천 말풍선',click:() => showPanel('bubble') },
+    { label:'새 자료 지금 확인',click:() => { showPanel('menu'); refresh(); } },
+    { label:'내 학년',submenu:[[0,'정하지 않음'],[1,'1학년'],[2,'2학년'],[3,'3학년'],[4,'4학년'],[5,'5학년'],[6,'6학년']].map(([value,label]) => ({
+      type:'radio',label,checked:settings.myGrade === value,click:() => { updateSettings({myGrade:value}); drawPanel(); }
+    })) },
+    { label:'글자 크기',submenu:fontScales.map(([value,label]) => ({
+      type:'radio',label,checked:settings.fontScale === value,click:() => setFontScale(value)
+    })) },
+    { label:'날씨',submenu:[
+      { label:settings.region ? `지역: ${settings.region.label}` : '지역 고르기…',click:() => openWelcome('region') },
+      { label:'눈이 오면 대화창에 눈 내리기',type:'checkbox',checked:settings.snowEffect,enabled:Boolean(settings.region),
+        click:(item) => { updateSettings({snowEffect:item.checked}); drawPanel(); } },
+      { label:'눈 내리는 효과 미리 보기 (30초)',click:() => previewSnow() }
+    ] },
+    ...(acrylicSupported ? [{ label:'메뉴 창 반투명 (Windows 11)',type:'checkbox',checked:settings.acrylic,
+      click:(item) => { updateSettings({acrylic:item.checked}); drawPanel(); } }] : []),
+    { label:'영상 띄울 화면',submenu:[
+      { type:'radio',label:'로고가 있는 화면',checked:settings.playerDisplay !== 'other',click:() => updateSettings({playerDisplay:'same'}) },
+      { type:'radio',label:'다른 화면(전자칠판·TV)에 전체 화면',checked:settings.playerDisplay === 'other',
+        enabled:screen.getAllDisplays().length > 1 || settings.playerDisplay === 'other',click:() => updateSettings({playerDisplay:'other'}) }
+    ] },
+    { type:'separator' },
+    { label:'로고 크기',submenu:[['small','작게'],['normal','보통'],['large','크게']].map(([value,label]) => ({
+      type:'radio',label,checked:settings.size === value,click:() => {
+        updateSettings({size:value});
+        placeBadge();
+        applyBadgeShape();
+        drawPanel();
+      }
+    })) },
+    { label:'로고 배경',submenu:[['system','시스템 설정 사용'],['light','흰 배경 · 검정 로고'],['dark','검정 배경 · 흰 로고']].map(([value,label]) => ({
+      type:'radio',label,checked:settings.theme === value,click:() => { updateSettings({theme:value}); applyTheme(); }
+    })) },
+    { label:'화면 가장자리에 붙이기',type:'checkbox',checked:settings.dockEdges,click:(item) => {
+      updateSettings({dockEdges:item.checked});
+      if (!item.checked && settings.dock) { updateSettings({dock:null}); placeBadge(); }
+    } },
+    { label:'항상 위에',type:'checkbox',checked:settings.onTop,click:(item) => {
+      updateSettings({onTop:item.checked}); badge.setAlwaysOnTop(item.checked); panel.setAlwaysOnTop(item.checked);
+    } },
+    { label:'말풍선 알림',submenu:[
+      ...[['daily','하루 한 번'],['changes','새 자료가 있을 때'],['off','끄기']].map(([value,label]) => ({
+        type:'radio',label,checked:settings.alertMode === value,click:() => {
+          updateSettings({alertMode:value});
+          if (mode === 'bubble') hidePanel();
+          notifyToday();
+        }
+      })),
+    ] },
+    { label:'아침 노래 알림 (평일)',submenu:[
+      { type:'radio',label:'끄기',checked:!settings.morningSong?.enabled,click:() => updateSettings({morningSong:{...settings.morningSong,enabled:false}}) },
+      ...morningTimes.map((value) => ({ type:'radio',label:clockLabel(value),checked:Boolean(settings.morningSong?.enabled) && settings.morningSong.time === value,
+        click:() => updateSettings({morningSong:{enabled:true,time:value}}) }))
+    ] },
+    { label:`수업 시간 조용히 (${quietRange})`,submenu:[
+      {label:'켜기 · 말풍선 알림 멈춤',type:'checkbox',checked:settings.quiet,click:(item) => {
+        updateSettings({quiet:item.checked});
+        applyQuietBadge();
+        if (item.checked && quietActive() && mode === 'bubble') hidePanel();
+      }},
+      {label:'수업 시간엔 로고도 숨기기',type:'checkbox',checked:settings.hideBadgeInQuiet,enabled:settings.quiet,click:(item) => {
+        updateSettings({hideBadgeInQuiet:item.checked});
+        quietOverride = false;
+        applyQuietBadge();
+      }},
+      {type:'separator'},
+      {label:'시작 시각',submenu:quietStarts.map((value) => ({type:'radio',label:clockLabel(value),checked:settings.quietStart === value,
+        click:() => { updateSettings({quietStart:value}); applyQuietBadge(); }}))},
+      {label:'끝 시각',submenu:quietEnds.map((value) => ({type:'radio',label:clockLabel(value),checked:settings.quietEnd === value,
+        click:() => { updateSettings({quietEnd:value}); applyQuietBadge(); }}))}
+    ] },
+    ...launch,
+    { type:'separator' },
+    { label:visible ? '수업 모드 · 로고 숨기기' : '로고 다시 표시', accelerator:'Ctrl+Alt+H', click:() => toggleClassMode() },
+    { label:'자료 검색', accelerator:'Ctrl+Alt+K', click:() => openSearch('') },
+    { label:'이번 학기 사용 기록',click:() => showUsage() },
+    { label:'도움말',submenu:[
+      { label:'처음 안내 다시 보기',click:() => openWelcome() },
+      { label:'업데이트 확인',click:() => runUpdateCheck(true) },
+      { label:'문제 정보 복사',click:() => copyDiagnostics() },
+      { label:'로그 폴더 열기',click:() => shell.openPath(log.directory) },
+      { type:'separator' },
+      { label:'프로그램 정보 · 개인정보 안내',click:() => showAbout() }
+    ] },
+    { label:'끝내기',click:() => app.quit() }
+  ]);
+}
+
+// 소비 15번: 이번 학기 사용 기록 (이 PC에만 저장)
+function usageSummary() {
+  const usage = settings.usage;
+  if (!usage || usage.semester !== semesterKey(models.koreaDate())) return '';
+  const total = Object.values(usage.opened).reduce((sum, value) => sum + value, 0);
+  return total ? `이번 학기 자료 ${total}개 활용` : '';
+}
+
+function usageReport() {
+  const now = semesterKey(models.koreaDate());
+  const usage = settings.usage?.semester === now ? settings.usage : { semester:now, opened:{blog:0,video:0,app:0,song:0}, topics:{}, days:[], past:settings.usage?.past ?? [] };
+  const { blog = 0, video = 0, app:apps = 0, song = 0 } = usage.opened;
+  const total = blog + video + apps + song;
+  const topics = Object.entries(usage.topics ?? {}).slice(0,5).map(([name,count]) => `${name}(${count})`).join(', ');
+  const lines = [
+    `${semesterLabel(now)} 수업서랍 활용 기록`,
+    `자료 ${total}개 활용 · 영상 ${video} · 블로그 ${blog} · 수업 앱 ${apps} · 노래 ${song}`,
+    `활용한 날 ${usage.days?.length ?? 0}일 · 즐겨찾기 ${settings.favorites.length}개`,
+    topics ? `많이 쓴 주제: ${topics}` : '',
+    ...(usage.past ?? []).slice(0,3).map((past) => {
+      const sum = Object.values(past.opened ?? {}).reduce((a, b) => a + b, 0);
+      return `지난 기록 · ${semesterLabel(past.semester)}: 자료 ${sum}개, ${past.days ?? 0}일`;
+    })
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
+async function showUsage() {
+  const report = usageReport();
+  const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['닫기','기록 복사'], defaultId:0, cancelId:0, noLink:true,
+    message:report.split('\n')[0], detail:`${report.split('\n').slice(1).join('\n')}\n\n이 기록은 이 PC에만 저장되고 어디로도 보내지 않아요.` });
+  if (response === 1) clipboard.writeText(report);
+}
+
+// 개선 10번: 전자칠판·화면 공유 중 로고를 단축키(Ctrl+Alt+H)로 바로 숨기고 다시 보입니다.
+function toggleClassMode() {
+  if (!badge) return;
+  if (badge.isVisible()) {
+    hidePanel();
+    badge.hide();
+    quietOverride = false;
+  } else {
+    if (quietHidden) quietOverride = true;
+    quietHidden = false;
+    badge.showInactive();
+  }
+}
+
+function applyQuietBadge() {
+  if (!badge || !badgeReady) return;
+  const shouldHide = settings.hideBadgeInQuiet && quietActive() && !quietOverride;
+  if (shouldHide && badge.isVisible() && !mode) {
+    badge.hide();
+    quietHidden = true;
+  } else if (!shouldHide && quietHidden) {
+    quietHidden = false;
+    badge.showInactive();
+  }
+  if (!quietActive()) quietOverride = false;
+}
+
+// 개선 8번: 학교 PC 문제를 원격으로 확인할 수 있게, 개인 자료 없이 상태만 모아 복사합니다.
+function diagnostics() {
+  const state = site?.feeds.snapshot() ?? {};
+  const time = (value) => value ? new Date(value).toISOString() : '없음';
+  const feeds = Object.entries(sources).map(([key,name]) => {
+    const feed = state[key] ?? {};
+    return `- ${name}: ${feed.status ?? '없음'} · 마지막 확인 ${time(feed.checked)} · ${feed.records?.length ?? 0}개${feed.error ? ` · 오류 ${feed.error}` : ''}`;
+  });
+  const startup = windows ? startupStatus() : null;
+  return [
+    `[${title} 문제 정보]`,
+    `버전 ${app.getVersion()} · Electron ${process.versions.electron} · Chrome ${process.versions.chrome}`,
+    `Windows ${process.getSystemVersion()} · ${process.arch} · ${portablePath ? '포터블' : app.isPackaged ? '설치형' : '개발 실행'}`,
+    `만든 시각 ${new Date().toISOString()}`,
+    `설정: 알림 ${settings.alertMode} · 조용히 ${settings.quiet ? `${clockLabel(settings.quietStart)}-${clockLabel(settings.quietEnd)}` : '끔'}`
+      + ` · 학년 ${settings.myGrade || '없음'} · 항상 위 ${settings.onTop} · 시작 프로그램 ${startup ? `${startup.registered}/${startup.approved}` : '해당 없음'}`,
+    `기본 목록 기준일 ${state.seedDate ?? '없음'} · 업데이트 ${updateInfo.status}${updateInfo.version ? ` ${updateInfo.version}` : ''}`,
+    '자료 연결 상태:', ...feeds,
+    '최근 기록:', ...log.tail(30)
+  ].join('\n');
+}
+
+function copyDiagnostics() {
+  clipboard.writeText(diagnostics());
+  dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'문제 정보를 복사했어요.',
+    detail:'메신저나 메일 창에 붙여 넣어(Ctrl+V) 보내 주세요. 이름이나 열어 본 자료 목록은 들어 있지 않아요.' });
+}
+
+// 개선 9번: 도입 심사·안내용 정보
+function showAbout() {
+  dialog.showMessageBox({ type:'info', title, buttons:['확인','저장 폴더 열기'], defaultId:0, noLink:true,
+    message:`${title} ${app.getVersion()}`,
+    detail:[
+      '참쌤스쿨 블로그, 공식 유튜브, 참코딩 수업 앱, 차곡차곡 노래를 날짜와 학년에 맞춰 추천하는 교사용 도우미입니다.',
+      '',
+      '■ 개인정보: 이름·학교·연락처 등 개인정보를 모으거나 보내지 않습니다. 회원가입·로그인이 없습니다.',
+      '■ 통신하는 곳: chamssaem.com(블로그·첨부파일), www.chamssaem.kr(참코딩 앱 목록), YouTube(영상·재생목록)'
+        + (settings.region ? ', Open-Meteo(고른 지역의 날씨, 시 단위 좌표만 보냄)' : '')
+        + (packageInfo.chamssaem?.updateUrl ? `, 새 버전 확인 주소(${new URL(packageInfo.chamssaem.updateUrl).hostname})` : '') + '.',
+      '■ 참쌤스쿨 사이트로 가는 링크에는 "수업서랍에서 옴" 표시(utm_source=lessonkit)가 붙어 사이트 방문 통계에 잡힙니다. 개인을 알아볼 수 있는 값은 없습니다.',
+      '■ 이 PC에만 저장: 설정, 읽음 표시, 최근 사용·즐겨찾기, 학기 사용 기록, 자료 목록 캐시, 동작 기록(logs 폴더).',
+      `   위치: ${app.getPath('userData')}`,
+      '■ 영상은 youtube-nocookie.com 플레이어로 재생합니다.',
+      '■ 프로그램을 지워도 위 폴더는 남습니다. 완전히 지우려면 폴더를 직접 삭제하세요.',
+      '',
+      '© 참쌤스쿨 · Electron(MIT)과 Chromium 라이선스는 프로그램 폴더의 LICENSE 파일을 참고하세요.'
+    ].join('\n')
+  }).then(({response}) => { if (response === 1) shell.openPath(app.getPath('userData')); });
+}
+
+// GitHub 최신 릴리스 주소가 어느 태그로 넘어가는지만 확인합니다(내용은 받지 않음).
+function redirectTarget(target, timeout = 12000) {
+  return new Promise((resolve, reject) => {
+    const request = net.request({ url:target, method:'HEAD', redirect:'manual' });
+    const timer = setTimeout(() => { request.abort(); reject(new Error('timeout')); }, timeout);
+    request.on('redirect', (status, _method, redirectUrl) => {
+      clearTimeout(timer); request.abort(); resolve({ ok:true, status, url:new URL(redirectUrl, target).href });
+    });
+    request.on('response', (response) => {
+      clearTimeout(timer); response.on('data', () => {}); resolve({ ok:response.statusCode < 400, status:response.statusCode, url:target });
+    });
+    request.on('error', (error) => { clearTimeout(timer); reject(error); });
+    request.end();
+  });
+}
+
+// 자동 업데이트(설치형, 0.12.5부터): GitHub 릴리스(bjh4042/cswidget)에서 새 버전을 뒤에서 받아 두고,
+// 앱을 끌 때 저절로 설치합니다. 받아 둔 뒤 아무도 쓰지 않는 시간(수업 전·후, 창이 다 닫혀 있을 때)이면 바로 다시 시작해 적용합니다.
+let autoUpdater = null;
+let manualCheck = false;
+function setupAutoUpdater() {
+  if (!app.isPackaged || process.platform !== 'win32' || process.env.PORTABLE_EXECUTABLE_DIR) return;
+  try { ({ autoUpdater } = require('electron-updater')); } catch (error) { log.warn('electron-updater unavailable', error.message); return; }
+  autoUpdater.logger = { info:(...a) => log.info('[updater]', ...a), warn:(...a) => log.warn('[updater]', ...a), error:(...a) => log.warn('[updater]', ...a), debug:() => {} };
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+  autoUpdater.on('update-available', (info) => {
+    updateInfo = { status:'downloading', version:info.version, checked:Date.now() };
+    if (manualCheck) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${info.version}을 받고 있어요.`, detail:'다 받으면 알려 드릴게요.' });
+    manualCheck = false;
+  });
+  autoUpdater.on('update-not-available', () => {
+    updateInfo = { status:'latest', version:app.getVersion(), checked:Date.now() };
+    if (manualCheck) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
+    manualCheck = false;
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    updateInfo = { status:'ready', version:info.version, checked:Date.now() };
+    log.info(`update downloaded ${info.version}`);
+    if (settings.updateNotified !== info.version) {
+      updateSettings({updateNotified:info.version});
+      if (!quietActive()) showPanel('bubble',`새 버전 ${info.version}을 받아 두었어요 · 다음에 켤 때 바뀌어요`);
+    }
+    installWhenIdle();
+  });
+  autoUpdater.on('error', (error) => {
+    updateInfo = { status:'error', error:error?.message ?? String(error) };
+    log.warn('auto update failed:', updateInfo.error);
+    if (manualCheck) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트 정보를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 다시 시도해 주세요.' });
+    manualCheck = false;
+  });
+}
+
+function applyUpdateNow() {
+  if (!autoUpdater || updateInfo.status !== 'ready') return;
+  quitting = true;
+  flushSettings();
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+}
+
+// 받아 둔 새 버전은 쓰는 사람이 없을 때 적용합니다: 영상·노래·메뉴 창이 닫혀 있고, 수업 시간(8시~17시)이 아닐 때.
+function installWhenIdle() {
+  if (updateInfo.status !== 'ready') return;
+  const hour = Number(new Intl.DateTimeFormat('en-US', { hour:'numeric', hourCycle:'h23', timeZone:'Asia/Seoul' }).format(new Date()));
+  const busy = mode || Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed()) || (shareWindow && !shareWindow.isDestroyed()) || (welcome && !welcome.isDestroyed());
+  if (!busy && (hour < 8 || hour >= 17)) { log.info('installing update while idle'); applyUpdateNow(); }
+}
+
+// 개선 7번: 새 버전 알림. package.json의 chamssaem.updateUrl이 비어 있으면 자동 확인을 하지 않습니다.
+async function runUpdateCheck(manual = false) {
+  if (autoUpdater) {
+    if (updateInfo.status === 'ready') { if (manual) applyUpdateNow(); else installWhenIdle(); return; }
+    manualCheck = manual;
+    try { await autoUpdater.checkForUpdates(); } catch (error) { log.warn('update check failed:', error.message); }
+    return;
+  }
+  const url = packageInfo.chamssaem?.updateUrl;
+  const fallbackPage = packageInfo.chamssaem?.downloadPage ?? 'https://chamssaem.com/';
+  if (!url) {
+    if (manual) {
+      const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['배포 페이지 열기','닫기'], defaultId:0, cancelId:1,
+        message:'자동 업데이트 확인이 설정되지 않은 버전이에요.', detail:`지금 버전: ${app.getVersion()}\n배포 페이지에서 최신 버전을 확인해 주세요.` });
+      if (response === 0) shell.openExternal(fallbackPage).catch(() => {});
+    }
+    return;
+  }
+  try {
+    const result = await checkForUpdate({ fetcher:(target,options) => net.fetch(target,options), resolveRedirect:redirectTarget, url, current:app.getVersion(), fallbackPage });
+    updateInfo = { ...result, checked:Date.now() };
+    log.info(`update check: ${result.status} ${result.version ?? ''}`);
+    if (result.status === 'available') {
+      if (manual) openUpdatePage();
+      else if (settings.updateNotified !== result.version) {
+        updateSettings({updateNotified:result.version});
+        if (!quietActive()) showPanel('bubble',`새 버전 ${result.version}이 나왔어요 · 로고 오른쪽 클릭으로 받기`);
+      }
+    } else if (manual) {
+      dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
+    }
+  } catch (error) {
+    updateInfo = { status:'error', error:error.message };
+    log.warn('update check failed:', error.message);
+    if (manual) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트 정보를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 다시 시도해 주세요.' });
+  }
+}
+
+async function openUpdatePage() {
+  if (updateInfo.status !== 'available') return;
+  const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['내려받기 페이지 열기','나중에'], defaultId:0, cancelId:1,
+    message:`새 버전 ${updateInfo.version}이 나왔어요.`, detail:[`지금 버전: ${app.getVersion()}`, updateInfo.notes].filter(Boolean).join('\n') });
+  if (response === 0 && updateInfo.url) shell.openExternal(updateInfo.url).catch((error) => log.warn('open failed', error.message));
+}
+
+// 뚝딱 13번 참고: 창 화면이 오류로 죽으면 새로 만듭니다. 10분 안에 세 번 넘게 죽으면 되풀이를 막으려고 멈춥니다.
+const crashTimes = {};
+function reviveOnCrash(win, name, rebuild) {
+  win.webContents.on('render-process-gone', (_event, details) => {
+    log.error(`${name} renderer gone`, details);
+    if (quitting || details.reason === 'clean-exit') return;
+    const now = Date.now();
+    crashTimes[name] = [...(crashTimes[name] ?? []).filter((time) => now - time < 10 * 60 * 1000), now];
+    if (crashTimes[name].length > 3) { log.error(`${name} keeps crashing; not reviving`); return; }
+    setTimeout(() => {
+      if (quitting) return;
+      try { if (!win.isDestroyed()) win.destroy(); } catch { /* 이미 닫힘 */ }
+      log.info(`${name} revived`);
+      rebuild();
+    }, 800);
+  });
+}
+
+// 뚝딱 12번 참고: 로고 창을 버튼 모양(둥근 네모)으로 잘라 투명한 둘레는 클릭이 지나가게 합니다.
+function applyBadgeShape() {
+  if (!badge || badge.isDestroyed()) return;
+  try { badge.setShape(roundedShape(sizes[settings.size])); }
+  catch (error) { log.warn('badge shape unavailable:', error.message); }
+}
+
+// 뚝딱 1번 참고: 로고 기분 — 'gulp'(눌렀을 때), 'hop'(말풍선이 저절로 뜰 때), 'sway'(잠깐 흔들기)
+function badgeMood(name) {
+  if (badgeReady && badge && !badge.isDestroyed()) sendBadge('badge:mood', name);
+}
+
+// 화면 파일을 불러오다 실패하면 두 번 더 시도하고, 그래도 안 될 때만 알립니다.
+// 다시 만드는 중이라 닫힌 창의 실패는 조용히 넘어갑니다.
+function loadPage(win, file, tries = 0) {
+  win.loadFile(asset(file)).catch((error) => {
+    if (quitting || win.isDestroyed()) return;
+    log.error(`${file} load failed (try ${tries + 1})`, error.message);
+    if (tries < 2) { setTimeout(() => { if (!win.isDestroyed()) loadPage(win, file, tries + 1); }, 700); return; }
+    dialog.showErrorBox(title, `화면을 불러오지 못했어요. 프로그램을 끄고 다시 실행해 주세요.\n\n${error.message}`);
+  });
+}
+
+function makePanel() {
+  panelReady = false;
+  ipcMain.removeAllListeners('panel:command');
+  panel = new BrowserWindow({
+    title, width:420, height:480, icon:logoIcon(theme()), show:false, frame:false, transparent:true,
+    skipTaskbar:true, alwaysOnTop:settings.onTop, resizable:false, minimizable:false, maximizable:false, fullscreenable:false,
+    webPreferences:webWindowOptions(path.join(__dirname,'panel-preload.cjs'))
+  });
+  localWindow(panel);
+  reviveOnCrash(panel, 'panel', () => { mode = ''; makePanel(); });
+  panel.on('blur', () => {
+    const isOpen = () => mode === 'menu' || mode === 'list';
+    if (isOpen()) setTimeout(() => { if (isOpen() && !panel.isFocused()) hidePanel(); }, 180);
+  });
+  ipcMain.on('panel:command', (event, action, id) => {
+    if (event.sender !== panel.webContents || event.senderFrame !== panel.webContents.mainFrame) return;
+    if (action === 'ready') {
+      panelReady = true;
+      if (mode) showPanel(mode,notice);
+    }
+    if (action === 'close') hidePanel();
+    if (action === 'expand') showPanel('menu');
+    if (action === 'back') showPanel('menu');
+    if (action === 'browse' && Object.hasOwn(todayView().groups,id)) {
+      group = id;
+      showPanel('list');
+    }
+    if (action === 'open') openItem(id);
+    if (action === 'refresh') refresh();
+    if (action === 'read' && (group === 'all' || group in sources)) markSeen(group);
+    if (action === 'timer' && [0,5,10,20].includes(id)) { timerMinutes = id; drawPanel(); }
+    if (action === 'next-pick') { pickOffset += 1; drawPanel(); }
+    if (action === 'size' && mode === 'bubble' && Number.isFinite(id)) {
+      const next = Math.min(720, Math.max(80, Math.ceil(id * settings.fontScale)));
+      if (Math.abs(next - bubbleHeight) > 2) { bubbleHeight = next; drawPanel(); }
+    }
+    // 메뉴 창도 내용 높이를 재서 맞춥니다(글꼴이 PC마다 달라도 잘리지 않게).
+    if (action === 'size' && mode === 'menu' && Number.isFinite(id)) {
+      const next = Math.min(900, Math.max(240, Math.ceil(id * settings.fontScale)));
+      if (Math.abs(next - menuHeight) > 2) { menuHeight = next; drawPanel(); }
+    }
+    if (action === 'usage') { hidePanel(); showUsage(); }
+    if (action === 'snooze') { updateSettings({snoozedDate:models.koreaDate()}); hidePanel(); }
+    if (action === 'search' && typeof id === 'string' && id.length <= 40) openSearch(id);
+    if (action === 'share' && typeof id === 'string') {
+      const item = todayView().items.get(id);
+      if (item) { hidePanel(); openShare(item.title, shareUrl(item)); }
+    }
+    if (action === 'favorite' && typeof id === 'string') {
+      const item = todayView().items.get(id);
+      if (item) {
+        updateSettings({favorites:toggleFavorite(settings.favorites,item)});
+        drawPanel();
+      }
+    }
+    if (action === 'date' && group === 'date' && (id === '' || models.validLessonDate(id))) {
+      lessonDate = id;
+      drawPanel();
+    }
+  });
+  panel.webContents.on('did-finish-load', () => panel.webContents.setZoomFactor(settings.fontScale));
+  loadPage(panel, 'panel.html');
+}
+
+function dockedFor(y, peek = false) {
+  const width = sizes[settings.size];
+  const work = screen.getDisplayMatching({ x:settings.dock === 'left' ? (settings.x ?? 0) : (settings.x ?? 0), y, width, height:width }).workArea;
+  return dockedBounds(settings.dock, y, width, work, peek);
+}
+
+function placeBadge() {
+  if (!badge || badge.isDestroyed()) return;
+  sendBadge('badge:dock', settings.dock);
+  const { x, y } = badge.getBounds();
+  if (settings.dock) badge.setBounds(dockedFor(Number.isSafeInteger(settings.y) ? settings.y : y));
+  else {
+    const adjusted = positionBadge(Number.isSafeInteger(settings.x) ? settings.x : x, Number.isSafeInteger(settings.y) ? settings.y : y);
+    badge.setBounds(adjusted);
+  }
+}
+
+function peekBadge(out) {
+  if (!badge || badge.isDestroyed() || !settings.dock || dragging) return;
+  badge.setBounds(dockedFor(settings.y ?? badge.getBounds().y, out));
+}
+
+let badgeCreated = false;
+let screenHooked = false;
+function makeBadge() {
+  const first = !badgeCreated;
+  badgeCreated = true;
+  badgeReady = false;
+  badgeDot = null;
+  ipcMain.removeAllListeners('badge:gesture');
+  const width = sizes[settings.size];
+  const work = screen.getPrimaryDisplay().workArea;
+  const x = Number.isSafeInteger(settings.x) ? settings.x : work.x + work.width - width - 22;
+  const y = Number.isSafeInteger(settings.y) ? settings.y : work.y + work.height - width - 24;
+  badge = new BrowserWindow({
+    title, icon:logoIcon(theme()), ...(settings.dock ? dockedFor(y) : positionBadge(x,y)), transparent:true, frame:false, resizable:false,
+    minimizable:false, maximizable:false, fullscreenable:false, alwaysOnTop:settings.onTop, skipTaskbar:true, show:false,
+    webPreferences:webWindowOptions(path.join(__dirname,'badge-preload.cjs'))
+  });
+  localWindow(badge);
+  reviveOnCrash(badge, 'badge', () => { hidePanel(); makeBadge(); });
+  badge.once('ready-to-show', () => {
+    badgeReady = true;
+    applyTheme();
+    applyBadgeShape();
+    badge.showInactive();
+    applyQuietBadge();
+    refreshBadgeDot();
+    sendBadge('badge:dock', settings.dock);
+    badgeMood('sway');
+    if (!first) return;
+    // 부팅 직후에는 PC가 가장 바쁘므로 말풍선·안내를 45초 늦춥니다.
+    setTimeout(notifyToday, 650 + loginDelay);
+    setTimeout(() => { if (!settings.onboarded) openWelcome(); else askStartup(); }, 1500 + loginDelay);
+  });
+  loadPage(badge, 'badge.html');
+  if (!screenHooked) {
+    screenHooked = true;
+    for (const event of ['display-removed','display-metrics-changed']) {
+      screen.on(event, () => {
+        placeBadge();
+        drawPanel();
+      });
+    }
+  }
+  ipcMain.on('badge:gesture', (event, action) => {
+    if (event.sender !== badge.webContents || event.senderFrame !== badge.webContents.mainFrame) return;
+    if (action === 'open') togglePanel();
+    if (action === 'close') hidePanel();
+    if (action === 'menu') { hidePanel(); badgeMenu().popup({window:badge}); }
+    if (action === 'hover' && settings.dock && !dragging) { clearTimeout(peekTimer); peekBadge(true); }
+    if (action === 'leave' && settings.dock && !dragging && !mode) {
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => { if (!mode && !dragging) peekBadge(false); }, 500);
+    }
+    if (action === 'start') {
+      const position = settings.dock ? dockedFor(badge.getBounds().y, true) : badge.getBounds();
+      dragging = { pointer:screen.getCursorScreenPoint(), position, moved:false };
+    }
+    if (action === 'move' && dragging) {
+      const pointer = screen.getCursorScreenPoint();
+      const dx = pointer.x - dragging.pointer.x;
+      const dy = pointer.y - dragging.pointer.y;
+      dragging.moved ||= Math.hypot(dx,dy) >= 4;
+      if (dragging.moved) {
+        if (mode) hidePanel();
+        badge.setBounds(positionBadge(dragging.position.x + dx,dragging.position.y + dy));
+      }
+    }
+    if ((action === 'end' || action === 'cancel') && dragging) {
+      if (dragging.moved) {
+        const bounds = badge.getBounds();
+        const current = screen.getDisplayMatching(bounds);
+        const side = settings.dockEdges ? dockSide(bounds, current, screen.getAllDisplays()) : null;
+        updateSettings({x:bounds.x, y:bounds.y, dock:side});
+        if (side) badge.setBounds(dockedFor(bounds.y));
+        sendBadge('badge:dock', side);
+      } else if (action === 'end') togglePanel();
+      dragging = null;
+    }
+  });
+}
+
+// 버전 넘겨받기: 새 버전을 실행했는데 옛 버전이 켜져 있으면, 옛 버전이 스스로 꺼지고 새 버전이 이어받습니다.
+// (예전에는 새 버전이 그냥 꺼지고 옛 버전이 남았습니다.)
+function acquireInstance(tries = 0) {
+  if (app.requestSingleInstanceLock({ version:app.getVersion() })) { startApp(); return; }
+  if (tries >= 8) { app.quit(); return; }
+  setTimeout(() => acquireInstance(tries + 1), 600);
+}
+acquireInstance();
+
+function startApp() {
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if (isNewer(data?.version, app.getVersion())) {
+      log.info(`newer version ${data.version} started; handing over`);
+      quitting = true;
+      flushSettings();
+      app.quit();
+      return;
+    }
+    showPanel('menu');
+  });
+  app.whenReady().then(async () => {
+    const [catalog,dates,feeds,tools,songs,recommendations] = await Promise.all([
+      import('./web/catalog.js'), import('./web/recommend.js'), import('./web/feed-cards.js'),
+      import('./web/tool-cards.js'), import('./web/song-cards.js'), import('./web/date-recommendations.js')
+    ]);
+    models = { ...catalog, ...dates, ...feeds, ...tools, ...songs, ...recommendations };
+    electronSession.defaultSession.setSpellCheckerEnabled(false);
+    electronSession.defaultSession.setSpellCheckerLanguages([]);
+    settingsPath = path.join(app.getPath('userData'),'settings.json');
+    log.info(`start ${app.getVersion()} ${portablePath ? 'portable' : app.isPackaged ? 'installed' : 'dev'}`);
+    const saved = readSettings();
+    settings = { ...settings, ...saved, schema:2 };
+    delete settings.migratedFrom;
+    if (!['daily','changes','off'].includes(saved.alertMode)) settings.alertMode = saved.daily === false ? 'off' : 'daily';
+    if (!Array.isArray(settings.history)) settings.history = [];
+    if (!settings.seen || typeof settings.seen !== 'object') settings.seen = {};
+    if (!Object.hasOwn(sizes,settings.size)) settings.size = 'normal';
+    if (!['system','light','dark'].includes(settings.theme)) settings.theme = 'system';
+    if (!Array.isArray(settings.favorites)) settings.favorites = [];
+    if (!Array.isArray(settings.trustedHosts)) settings.trustedHosts = [];
+    if (![0,1,2,3,4,5,6].includes(settings.myGrade)) settings.myGrade = 0;
+    if (!quietStarts.includes(settings.quietStart)) settings.quietStart = 540;
+    if (!quietEnds.includes(settings.quietEnd)) settings.quietEnd = 870;
+    settings.hideBadgeInQuiet = settings.hideBadgeInQuiet === true;
+    if (!fontScales.some(([value]) => value === settings.fontScale)) settings.fontScale = 1;
+    if (!['same','other'].includes(settings.playerDisplay)) settings.playerDisplay = 'same';
+    if (!['left','right',null].includes(settings.dock)) settings.dock = null;
+    settings.dockEdges = settings.dockEdges !== false;
+    if (!validRegion(settings.region)) settings.region = null;
+    settings.snowEffect = settings.snowEffect !== false;
+    settings.acrylic = settings.acrylic !== false;
+    if (!settings.morningSong || typeof settings.morningSong !== 'object' || !morningTimes.includes(settings.morningSong.time)) {
+      settings.morningSong = { enabled:Boolean(settings.morningSong?.enabled), time:520 };
+    }
+    configureStartup();
+    site = await startServer(0, {
+      cachePath:path.join(app.getPath('userData'),'blog-and-channel.json'),
+      fetcher:(url,options) => net.fetch(url,options),
+      log,
+      onChange:() => { drawPanel(); notifyToday(); refreshBadgeDot(); },
+      firstDelay:loginDelay
+    });
+    const initial = site.feeds.snapshot();
+    const baseline = {...settings.seen};
+    for (const type of Object.keys(sources)) {
+      if (!Array.isArray(baseline[type])) baseline[type] = (initial[type]?.records ?? []).map(({id}) => id);
+    }
+    updateSettings({seen:baseline});
+    // 처음 실행할 때 이미 있던 영상은 '새 영상'으로 알리지 않습니다.
+    if (!Array.isArray(settings.videoNotified)) updateSettings({videoNotified:(initial.youtube?.records ?? []).map(({id}) => id).slice(0,500)});
+    flushSettings();
+    removeLegacySettings();
+    Menu.setApplicationMenu(null);
+    makeBadge();
+    makePanel();
+    nativeTheme.on('updated',applyTheme);
+    powerMonitor.on('resume',refresh);
+    try {
+      tray = new Tray(logoIcon(nativeTheme.shouldUseDarkColors ? 'dark' : 'light').resize({width:24,height:24}));
+      tray.setToolTip(title);
+      tray.on('click',() => showPanel('menu'));
+      tray.on('right-click',() => tray.popUpContextMenu(badgeMenu()));
+    } catch (error) {
+      log.warn('Tray unavailable:',error.message);
+    }
+    if (!globalShortcut.register(classModeShortcut,toggleClassMode)) log.warn(`shortcut ${classModeShortcut} is used by another program`);
+    if (!globalShortcut.register(searchShortcut,() => openSearch(''))) log.warn(`shortcut ${searchShortcut} is used by another program`);
+    // 개선 16번: 3.5초마다 화면을 다시 계산하던 것을, 1분마다 날짜·시간대·조용한 시간이 바뀌었는지만 확인하도록 바꿨습니다.
+    // 자료가 새로 들어오면 onChange가 바로 화면을 갱신합니다.
+    let tickState = '';
+    const timer = setInterval(() => {
+      const quiet = quietActive();
+      applyQuietBadge();
+      const signature = `${models.koreaDate()}|${models.songSlot()}|${quiet}`;
+      if (signature !== tickState) {
+        tickState = signature;
+        if (mode) drawPanel();
+      }
+      if (!mode) notifyToday();
+    }, 60000);
+    setupAutoUpdater();
+    setTimeout(() => runUpdateCheck(false), 20000 + loginDelay);
+    // 받아 둔 업데이트가 있으면 30분마다 쓰지 않는 때인지 봅니다.
+    const idleTimer = setInterval(installWhenIdle, 30 * 60 * 1000);
+    app.once('will-quit', () => clearInterval(idleTimer));
+    setTimeout(refreshWeather, 3000 + loginDelay);
+    const weatherTimer = setInterval(refreshWeather, 60 * 60 * 1000);
+    app.once('will-quit', () => clearInterval(weatherTimer));
+    const updateTimer = setInterval(() => runUpdateCheck(false), 24 * 60 * 60 * 1000);
+    app.once('will-quit',() => { clearInterval(timer); clearInterval(updateTimer); globalShortcut.unregisterAll(); });
+  }).catch((error) => {
+    log.error('startup failed', error);
+    dialog.showErrorBox(title,error.message);
+    app.quit();
+  });
+  app.on('before-quit', () => { quitting = true; clearTimeout(bubbleTimer); flushSettings(); site?.server.close(); });
+  app.on('will-quit', flushSettings);
+  powerMonitor.on('shutdown', flushSettings);
+}

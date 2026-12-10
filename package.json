@@ -1,0 +1,100 @@
+{
+  "name": "chamssaem-lesson-kit",
+  "version": "0.12.5",
+  "private": true,
+  "type": "module",
+  "main": "main.cjs",
+  "productName": "참쌤스쿨 수업서랍",
+  "description": "참쌤스쿨 블로그, 공식 유튜브, 참코딩 수업 앱을 추천하는 교사용 도우미",
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "electron": "45.4.1",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "참쌤스쿨",
+  "license": "UNLICENSED",
+  "homepage": "https://chamssaem.com/",
+  "chamssaem": {
+    "updateUrl": "https://github.com/bjh4042/cswidget/releases/latest",
+    "downloadPage": "https://chamssaem.com/"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "stamp-seed": "node scripts/stamp-seed.cjs",
+    "release": "electron-builder --win nsis --x64 --publish always"
+  },
+  "build": {
+    "appId": "com.chamssaem.lessonkit",
+    "productName": "참쌤스쿨 수업서랍",
+    "executableName": "ChamssaemLessonKit",
+    "copyright": "© 참쌤스쿨",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "server.cjs",
+      "feeds.cjs",
+      "desktop-records.cjs",
+      "popup-position.cjs",
+      "app-log.cjs",
+      "update-check.cjs",
+      "external-links.cjs",
+      "*-preload.cjs",
+      "feed-seed.json",
+      "web/**/*",
+      "package.json",
+      "badge-dock.cjs",
+      "window-shape.cjs",
+      "weather.cjs",
+      "regions-kr.cjs",
+      "materials.cjs"
+    ],
+    "extraFiles": [
+      {
+        "from": "docs/README.txt",
+        "to": "README.txt"
+      }
+    ],
+    "afterPack": "./scripts/after-pack.cjs",
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
+    "win": {
+      "icon": "web/assets/logo.ico",
+      "target": [
+        "nsis"
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "참쌤스쿨 수업서랍",
+      "artifactName": "Chamssaem-Lesson-Kit-Setup-${version}-x64.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "include": "build/installer.nsh"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "bjh4042",
+        "repo": "cswidget",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "qrcode-generator": "^1.5.2"
+  }
+}

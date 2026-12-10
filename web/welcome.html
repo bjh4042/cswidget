@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<title>수업서랍 시작하기</title>
+<link rel="stylesheet" href="welcome.css">
+<script defer src="welcome.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <img src="assets/logo.png" alt="" class="logo">
+    <div><p class="eyebrow">참쌤스쿨 수업서랍</p><ol class="steps" aria-label="진행 단계"><li data-dot="1"></li><li data-dot="2"></li><li data-dot="3"></li><li data-dot="4"></li></ol></div>
+  </header>
+
+  <section data-step="1">
+    <h1>몇 학년을 맡고 계세요?</h1>
+    <p class="lead">고른 학년의 자료를 먼저 추천해 드려요. 나중에 로고 오른쪽 클릭 → 내 학년에서 바꿀 수 있어요.</p>
+    <div class="grades" role="group" aria-label="내 학년">
+      <button type="button" data-grade="1">1학년</button><button type="button" data-grade="2">2학년</button><button type="button" data-grade="3">3학년</button>
+      <button type="button" data-grade="4">4학년</button><button type="button" data-grade="5">5학년</button><button type="button" data-grade="6">6학년</button>
+      <button type="button" data-grade="0" class="wide">정하지 않음 · 전담·교과 선생님</button>
+    </div>
+  </section>
+
+  <section data-step="2" hidden>
+    <h1>학교가 어느 지역에 있나요?</h1>
+    <p class="lead">고른 지역의 날씨를 받아, 눈이 오는 날엔 대화창에 눈을 내려 드려요. 시 이름 정도만 쓰고, 고르지 않아도 괜찮아요.</p>
+    <form id="region-form" class="region-form">
+      <label for="region-query" class="sr">지역 이름</label>
+      <input id="region-query" type="text" placeholder="예: 거제, 천안, 수원" autocomplete="off">
+      <button type="submit" class="quiet">찾기</button>
+    </form>
+    <p id="region-state" class="small" aria-live="polite"></p>
+    <div id="region-list" class="region-list" role="group" aria-label="지역 고르기"></div>
+  </section>
+
+  <section data-step="3" hidden>
+    <h1>보기 편하게 맞춰요</h1>
+    <h2>글자 크기</h2>
+    <div class="choices" role="group" aria-label="글자 크기">
+      <button type="button" data-scale="1"><span class="s1">가나다</span>보통</button>
+      <button type="button" data-scale="1.15"><span class="s2">가나다</span>크게</button>
+      <button type="button" data-scale="1.3"><span class="s3">가나다</span>아주 크게</button>
+    </div>
+    <h2>평일 아침 노래 알림</h2>
+    <div class="choices two" role="group" aria-label="아침 노래 알림">
+      <button type="button" data-morning="true">8:40에 알려 주기</button>
+      <button type="button" data-morning="false">알리지 않기</button>
+    </div>
+    <div id="startup-block">
+      <h2>Windows를 켤 때 함께 켤까요?</h2>
+      <div class="choices two" role="group" aria-label="시작 프로그램">
+        <button type="button" data-startup="true">함께 켜기</button>
+        <button type="button" data-startup="false">켜지 않기</button>
+      </div>
+      <p id="portable-note" class="small" hidden>포터블 버전은 exe 파일을 다른 폴더로 옮기면, 옮긴 뒤 한 번 실행할 때 새 위치로 다시 등록돼요.</p>
+    </div>
+  </section>
+
+  <section data-step="4" hidden>
+    <h1>이렇게 쓰면 편해요</h1>
+    <ul class="tips">
+      <li><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> 어디서든 자료 검색</li>
+      <li><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> 수업 모드 · 전자칠판 공유 중 로고 숨기기</li>
+      <li>자료 옆 <b>QR</b> 단추 · 학생 기기로 바로 보내기</li>
+      <li>자료 옆 <b>☆</b> · 해마다 쓰는 자료 즐겨찾기</li>
+      <li>로고를 화면 왼쪽·오른쪽 끝에 놓으면 반쯤 숨어 붙어요</li>
+      <li>로고 <b>오른쪽 클릭</b> · 알림, 조용한 시간, 영상 띄울 화면 설정</li>
+    </ul>
+  </section>
+
+  <footer>
+    <button type="button" id="prev" class="quiet">이전</button>
+    <span id="need" class="small" aria-live="polite"></span>
+    <button type="button" id="next" class="primary">다음</button>
+  </footer>
+</main>
+</body>
+</html>

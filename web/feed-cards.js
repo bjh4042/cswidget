@@ -1,0 +1,133 @@
+import { analyzeTitle, categorySeries, sameContent } from './title-analysis.js';
+const blogUrl = 'https://chamssaem.com/';
+const day = 86400000;
+const noClass = /모집|신청|구매|서평단|이벤트|출간|안내사항|마감|워크숍|연수|중등|유치원|곰곰놀이터|iPad|아이패드|태블릿|리뷰|활동 영상/i;
+const holidays = [
+  [/크리스마스|산타|성탄/, '크리스마스', {date:[12,25],lead:24,tail:2}],
+  [/정월\s*대보름/, '정월대보름', {lunar:[1,15]}],
+  [/설날|세뱃돈|세배/, '설날', {lunar:[1,1]}],
+  [/추석|한가위/, '추석', {lunar:[8,15],lead:20}],
+  [/어린이날/, '어린이날', {date:[5,5]}],
+  [/한글날/, '한글날', {date:[10,9]}],
+  [/독도의 날/, '독도의 날', {date:[10,25]}],
+  [/농업인의 날/, '농업인의 날', {date:[11,11]}],
+  [/6[·.\s]25|호국보훈/, '호국보훈', {months:[6]}],
+  [/새 학기|새학기|신학기/, '새 학기', {months:[2,3]}],
+  [/겨울방학|겨울\s*|동지/, '겨울', {months:[12,1,2]}],
+  [/여름방학|여름\s*|물놀이/, '여름', {months:[6,7,8]}],
+  [/가을|단풍|낙엽/, '가을', {months:[9,10,11]}],
+  [/봄|벚꽃/, '봄', {months:[3,4,5]}],
+  [/학기\s*말|학년\s*마무리|졸업|종업/, '학기말', {months:[7,12,1,2]}]
+];
+const subjects = [
+  [/과학|실험|정전기|생물/, '과학'], [/수학|셈하기|분수/, '수학'], [/역사|독도|사회|안용복/, '사회'],
+  [/환경|생태전환|생필품|토양/, '환경'], [/미술|아티버셜|오일파스텔|그리기|협동화/, '미술'],
+  [/국어|한글|받아쓰기|그림책|다독다독|편지/, '국어'], [/음악|동요|장단/, '음악'],
+  [/체육|줄넘기/, '체육'], [/급식|영양|참미료/, '영양']
+];
+const activity = /수업|교육|활동|활동지|만들기|자료|워크북|학습지|꾸미기|도안|그리기|관찰|실험/;
+
+function classify(record) {
+  const title = record.title;
+  const group = record.categories?.[0] ?? '';
+  const text = `${title} ${group}`;
+  const special = holidays.find(([pattern]) => pattern.test(title));
+  const calendar = /(?:(20\d{2})년\s*)?(\d{1,2})월\s*(환경달력|영양소식지)/.exec(title);
+  const subject = subjects.find(([pattern]) => pattern.test(text))?.[1] ?? '통합';
+  const grades = [...new Set([...title.matchAll(/(?:초등\s*)?(?<![\d년])([1-6])\s*학년/g)].map((m) => Number(m[1])))];
+  const isClass = !noClass.test(text) && (Boolean(special || calendar) || activity.test(title) || subject !== '통합');
+  const seasonal = calendar && Number(calendar[2]) >= 1 && Number(calendar[2]) <= 12
+    ? { months:[Number(calendar[2])], ...(calendar[1] ? {year:Number(calendar[1])} : {}) }
+    : (special?.[2] ?? {});
+  const topic = special?.[1] ?? group ?? '참쌤스쿨';
+  return {
+    category: isClass ? (special || calendar ? '계기교육' : '교과교육') : '채널 소식',
+    subject, grades, topic: topic || '참쌤스쿨', ...seasonal
+  };
+}
+
+// 제목·올린 날짜 분석 결과를 카드에 붙입니다. 원래 제목은 originalTitle로 남겨 검색에 씁니다.
+function tidyFields(record, category = '') {
+  const info = analyzeTitle(record.title, record.published);
+  const series = info.series || categorySeries(category);
+  const variant = info.variant === 'Inst.' ? ' · 반주' : '';
+  return {
+    info, series, title:`${series ? `[${series}] ` : ''}${info.clean}${variant}`, originalTitle:record.title,
+    part:info.part, lang:info.lang, notice:info.notice, variant:info.variant, subtitle:info.subtitle
+  };
+}
+
+// 제목에 '11월호'처럼 달이 있으면 그 달 자료로 봅니다(따로 정한 기념일·시기가 없을 때만).
+const classSeries = new Set(['에듀박스', '월계수', '도·시·락', '생필품', '참미료', '참고서', '다독다독', '아티버설']);
+function withMonths(classified, fields) {
+  const { info } = fields;
+  const out = { ...classified };
+  if (fields.notice) out.category = '채널 소식';
+  if (!out.date && !out.lunar && !out.months && info.months.length && !fields.notice) {
+    out.months = info.months;
+    if (info.year && info.months.length === 1) out.year = info.year;
+  }
+  // 수업 자료 묶음(에듀박스·월계수·도·시·락·생필품·참미료·참고서)은 제목에 수업 낱말이 없어도 수업 자료로 봅니다.
+  if (out.category === '채널 소식' && !fields.notice && classSeries.has(fields.series)) out.category = out.months ? '계기교육' : '교과교육';
+  if (fields.lang === 'en' && fields.series === 'English') { out.subject = '영어'; if (out.category === '채널 소식' && !fields.notice) out.category = '교과교육'; }
+  return out;
+}
+
+function blogCard(post) {
+  const fields = tidyFields(post, post.categories?.[0]);
+  const { info, ...shown } = fields;
+  return {
+    ...withMonths(classify(post), fields), ...shown, id:`blog-${post.id}`, description:post.description || '',
+    source:new URL(post.id, blogUrl).href, published:post.published, origin:'블로그', thumbnail:post.thumbnail, requirements:post.requirements,
+    video:post.videos?.[0], moreVideos:post.videos?.slice(1), clean:info.clean
+  };
+}
+
+function youtubeCard(video, related) {
+  const fields = tidyFields(video);
+  const { info, ...shown } = fields;
+  return {
+    ...withMonths(classify(video), fields), ...shown, id:video.id, description:video.description || fields.subtitle || '',
+    source:related ?? `https://www.youtube.com/watch?v=${video.id}`,
+    origin:'공식 유튜브', video:video.id, published:video.published, duration:video.duration, requirements:video.requirements, clean:info.clean
+  };
+}
+
+export function buildFeedCards(state, curated, today) {
+  const blog = state.blog.records.map(blogCard);
+  const linked = new Map();
+  for (const post of blog) {
+    for (const id of [post.video, ...(post.moreVideos ?? [])]) {
+      if (id && !linked.has(id)) linked.set(id, post.source);
+    }
+  }
+  const youtube = state.youtube.records.map((video) => youtubeCard(video, linked.get(video.id)));
+  // 블로그 글에 영상이 들어 있지 않아도, 올린 날이 가깝고 제목이 같으면 같은 자료로 묶습니다.
+  for (const card of youtube) {
+    if (linked.has(card.video)) { card.paired = true; continue; }
+    const post = blog.find((entry) => sameContent(card, entry));
+    if (!post) continue;
+    card.paired = true;
+    card.source = post.source;
+    if (!post.video) post.video = card.video;
+    else if (post.video !== card.video) post.moreVideos = [...(post.moreVideos ?? []), card.video];
+  }
+  // 영어판(같은 묶음의 한국어판이 있는 것)과 반주판(같은 곡의 음원판이 있는 것)은 추천에서 뺍니다.
+  const koreanSeries = new Set([...blog, ...youtube].filter((item) => item.lang === 'ko' && item.series).map((item) => item.series));
+  const vocal = new Set(youtube.filter((item) => item.variant && item.variant !== 'Inst.').map((item) => item.clean));
+  const secondary = (item) => (item.lang === 'en' && koreanSeries.has(item.series)) || (item.variant === 'Inst.' && vocal.has(item.clean));
+  const knownSourced = new Set(curated.map(({ source }) => source));
+  const knownVideo = new Set(curated.flatMap(({ video }) => video ? [video] : []));
+  const cutoff = Date.parse(today) - 365 * day;
+  const recommendations = [...curated];
+  const feed = [...youtube, ...blog].sort((a,b) => (b.published ?? 0) - (a.published ?? 0));
+  for (const item of feed) {
+    if (item.category === '채널 소식' || (item.published && item.published < cutoff)) continue;
+    if (secondary(item) || (item.origin === '공식 유튜브' && item.paired && blog.some((post) => post.video === item.video || post.moreVideos?.includes(item.video)))) continue;
+    if (item.video ? knownVideo.has(item.video) : knownSourced.has(item.source)) continue;
+    if (item.video) knownVideo.add(item.video);
+    else knownSourced.add(item.source);
+    recommendations.push(item);
+  }
+  return { blog, youtube, recommendations };
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>참쌤스쿨 수업서랍</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top"><div class="frame top-inner">
+  <div class="identity"><img src="assets/logo.png" alt="참쌤스쿨"><span>수업서랍</span></div>
+  <div class="top-links"><a href="https://chamssaem.com/" target="_blank" rel="noopener">블로그 ↗</a>
+  <a href="https://www.youtube.com/@CHAMSSAEM/videos" target="_blank" rel="noopener">공식 채널 ↗</a></div>
+</div></header>
+<main class="frame">
+  <div class="intro">
+    <div><h1>지금 쓰기 좋은 수업 자료</h1><p id="date-label"></p></div>
+    <div class="date-field"><label for="lesson-date">수업 예정일</label><input id="lesson-date" type="date"><button id="reset-date" class="quiet" type="button" hidden>오늘</button></div>
+  </div>
+  <section id="featured" aria-label="시기별 추천"></section>
+  <section aria-labelledby="library-title" class="library">
+    <div class="library-head"><h2 id="library-title">수업 자료 찾기</h2>
+      <div class="tabs" aria-label="자료 구분">
+        <button data-category="" aria-pressed="true">전체</button><button data-category="계기교육" aria-pressed="false">계기교육</button><button data-category="교과교육" aria-pressed="false">교과교육</button>
+        <button data-category="blog" aria-pressed="false">블로그 최신 글</button><button data-category="youtube" aria-pressed="false">채널 영상</button>
+      </div>
+    </div>
+    <div class="feed-tools">
+      <p id="feed-status" aria-live="polite">새 글과 영상을 확인하고 있습니다.</p>
+      <button type="button" id="sync-feed" class="quiet">지금 확인</button>
+    </div>
+    <div class="filters">
+      <label class="search"><span>검색</span><input type="search" id="query" placeholder="예: 독도, 과학, 겨울"></label>
+      <label><span>학년</span><select id="grade"><option value="">전체 학년</option><option value="1">1학년</option><option value="2">2학년</option><option value="3">3학년</option><option value="4">4학년</option><option value="5">5학년</option><option value="6">6학년</option></select></label>
+      <label><span>교과</span><select id="subject"><option value="">전체 교과</option></select></label>
+      <label class="check"><input type="checkbox" id="videos-only"> 영상만</label>
+    </div>
+    <p id="result-count" class="count" aria-live="polite"></p>
+    <div id="results" class="cards"></div>
+    <button type="button" id="load-more" class="quiet more" hidden>더 보기</button>
+  </section>
+</main>
+<dialog id="watch" aria-labelledby="watch-title">
+  <div class="watch-head">
+    <h2 id="watch-title"></h2>
+    <div class="watch-tools">
+      <button type="button" id="share-watch" class="tool" hidden title="학생 기기로 QR 공유">QR 공유</button>
+      <button type="button" id="display-watch" class="tool" hidden title="전자칠판·TV 쪽 화면으로 옮겨 전체 화면">다른 화면으로</button>
+      <button type="button" id="full-watch" class="tool" hidden title="전체 화면 (F11)">전체 화면</button>
+      <button type="button" id="close-watch" class="return">자료 목록으로 <span aria-hidden="true">×</span></button>
+    </div>
+  </div>
+  <div class="watch-main">
+    <div class="player-wrap"><div id="player-area" class="player-area"></div><div id="big-timer" class="big-timer" hidden aria-live="off"></div></div>
+    <div class="watch-foot"><p id="player-status" aria-live="polite"></p><a id="watch-source" href="#" target="_blank" rel="noopener">수업 자료 출처 ↗</a></div>
+    <!-- 시안 ③: 블로그 글 속 영상이면 그 글의 첨부파일·자료 링크 -->
+    <section id="materials" class="materials" hidden aria-labelledby="materials-title">
+      <div class="materials-say"><span class="m-avatar" aria-hidden="true"><img src="/assets/logo.png" alt=""></span><p>이 영상에 쓰는 자료도 있어요. 아래에서 바로 받으세요!</p></div>
+      <div class="materials-head"><h3 id="materials-title">이 글의 자료</h3><a id="materials-post" href="#" target="_blank" rel="noopener">블로그 글에서 전체 보기 ↗</a></div>
+      <div id="materials-list" class="materials-grid"></div>
+      <p class="materials-note">파일은 참쌤스쿨 블로그 글에 올린 첨부파일을 그대로 받아 다운로드 폴더에 저장해요.</p>
+    </section>
+  </div>
+</dialog>
+</body>
+</html>
