@@ -989,7 +989,7 @@ function badgeMenu() {
     { label:`새 버전 ${updateInfo.version} 받기`, click:() => openUpdatePage() },
     { type:'separator' }
   ] : updateInfo.status === 'downloading' ? [
-    { label:`새 버전 ${updateInfo.version} 받는 중…`, enabled:false },
+    { label:`새 버전 ${updateInfo.version} 받는 중… ${updateInfo.percent ?? 0}% (다 받으면 저절로 바뀜)`, click:() => runUpdateCheck(true) },
     { type:'separator' }
   ] : [];
   return Menu.buildFromTemplate([
@@ -1215,6 +1215,7 @@ function redirectTarget(target, timeout = 12000) {
 // 앱을 끌 때 저절로 설치합니다. 받아 둔 뒤 아무도 쓰지 않는 시간(수업 전·후, 창이 다 닫혀 있을 때)이면 바로 다시 시작해 적용합니다.
 let autoUpdater = null;
 let manualCheck = false;
+let installAfterDownload = false;  // '업데이트 확인'을 눌렀으면 다 받는 대로 바로 설치하고 다시 켭니다.
 function setupAutoUpdater() {
   if (!app.isPackaged || process.platform !== 'win32' || process.env.PORTABLE_EXECUTABLE_DIR) return;
   try { ({ autoUpdater } = require('electron-updater')); } catch (error) { log.warn('electron-updater unavailable', error.message); return; }
@@ -1223,9 +1224,16 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
   autoUpdater.on('update-available', (info) => {
-    updateInfo = { status:'downloading', version:info.version, checked:Date.now() };
-    if (manualCheck) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${info.version}을 받고 있어요.`, detail:'다 받으면 알려 드릴게요.' });
+    updateInfo = { status:'downloading', version:info.version, percent:0, checked:Date.now() };
+    if (manualCheck) {
+      installAfterDownload = true;
+      dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${info.version}을 받고 있어요.`,
+        detail:'다 받으면 저절로 설치하고 다시 켜져요. 1~2분쯤 걸려요.' });
+    }
     manualCheck = false;
+  });
+  autoUpdater.on('download-progress', (progress) => {
+    if (updateInfo.status === 'downloading') updateInfo.percent = Math.floor(progress.percent ?? 0);
   });
   autoUpdater.on('update-not-available', () => {
     updateInfo = { status:'latest', version:app.getVersion(), checked:Date.now() };
@@ -1239,13 +1247,15 @@ function setupAutoUpdater() {
       updateSettings({updateNotified:info.version});
       if (!quietActive()) showPanel('bubble',`새 버전 ${info.version}을 받아 두었어요 · 다음에 켤 때 바뀌어요`);
     }
+    if (installAfterDownload) { installAfterDownload = false; applyUpdateNow(); return; }
     installWhenIdle();
   });
   autoUpdater.on('error', (error) => {
     updateInfo = { status:'error', error:error?.message ?? String(error) };
     log.warn('auto update failed:', updateInfo.error);
-    if (manualCheck) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트 정보를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 다시 시도해 주세요.' });
+    if (manualCheck || installAfterDownload) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 로고 오른쪽 클릭 → 업데이트 확인을 다시 눌러 주세요.' });
     manualCheck = false;
+    installAfterDownload = false;
   });
 }
 
@@ -1268,6 +1278,13 @@ function installWhenIdle() {
 async function runUpdateCheck(manual = false) {
   if (autoUpdater) {
     if (updateInfo.status === 'ready') { if (manual) applyUpdateNow(); else installWhenIdle(); return; }
+    if (updateInfo.status === 'downloading') {
+      if (manual) {
+        installAfterDownload = true;
+        dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
+      }
+      return;
+    }
     manualCheck = manual;
     try { await autoUpdater.checkForUpdates(); } catch (error) { log.warn('update check failed:', error.message); }
     return;
