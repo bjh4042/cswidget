@@ -22,7 +22,8 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh api "repos/${{ github.repository }}/releases/tags/v$version" >/dev/null 2>&1; then
+          # 릴리스가 있고 자동 업데이트 파일(latest.yml)까지 올라가 있으면 이미 끝난 버전입니다.
+          if gh api "repos/${{ github.repository }}/releases/tags/v$version" --jq '.assets[].name' 2>/dev/null | grep -qx latest.yml; then
             echo "v$version 릴리스가 이미 있어 건너뜁니다."; echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
