@@ -382,7 +382,9 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
         if (Array.isArray(data.youtube?.records) && data.youtube.records.length > 100) state.youtube = { ...state.youtube, records:mergeRemote(state.youtube.records, data.youtube.records) };
         log.info?.(`remote feed list ${generated}: blog ${data.blog?.records?.length ?? 0}, youtube ${data.youtube?.records?.length ?? 0}`);
       }
-      state.remote = { generated:generated || state.remote?.generated, checked:Date.now() };
+      // 앱 설정 몇 가지(문제 알리기 폼 주소 등)도 매일 목록과 함께 받습니다. 새 버전 없이 바꿀 수 있게.
+      const config = data.config && typeof data.config === 'object' ? data.config : state.remote?.config;
+      state.remote = { generated:generated || state.remote?.generated, checked:Date.now(), config };
     } catch (error) {
       log.warn('remote feed list failed:', error.message);
       state.remote = { ...state.remote, checked:Date.now() - 18 * 60 * 60 * 1000 }; // 2시간 뒤 다시
@@ -447,7 +449,7 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
   const seedDate = typeof seed.generated === 'string' ? seed.generated : null;
   const start = () => sync();
   if (firstDelay > 0) { const delayed = setTimeout(start, firstDelay); delayed.unref?.(); } else start();
-  return { snapshot: () => ({ ...state, seedDate, syncing: Boolean(active) }), sync,
+  return { snapshot: () => ({ ...state, seedDate, syncing: Boolean(active) }), config: () => ({ ...(seed.config ?? {}), ...(state.remote?.config ?? {}) }), sync,
     close: () => { closed = true; clearTimeout(timer); } };
 }
 

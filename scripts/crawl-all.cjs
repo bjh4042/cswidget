@@ -262,6 +262,8 @@ async function main() {
       report.youtube = youtube.length;
     } catch (error) { console.warn(`유튜브를 모으지 못해 예전 목록을 씁니다: ${error.message}`); report.youtube = `실패 (${seed.youtube?.records?.length ?? 0}개 유지)`; }
   }
+  // 새 버전 없이 바꾸고 싶은 앱 설정(remote-config.json: 문제 알리기 폼 주소 등)을 목록에 함께 담습니다.
+  try { seed.config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'remote-config.json'), 'utf8')); } catch { /* 없음 */ }
   seed.generated = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Seoul' }).format(new Date());
   seed.crawled = { ...report, at:new Date().toISOString() };
   fs.writeFileSync(seedPath, JSON.stringify(seed));

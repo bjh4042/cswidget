@@ -1195,7 +1195,12 @@ const settingActions = {
   about:() => showAbout(), update:() => runUpdateCheck(true), report:() => reportProblem()
 };
 
-// 8번: 문제 알리기 — GitHub 저장소의 '새 문제' 화면을 버전·Windows 정보·최근 기록과 함께 엽니다(개인정보 없음).
+// 8번: 문제 알리기 — 구글 폼. 버전·Windows·최근 오류 기록을 클립보드에 복사한 뒤 폼을 엽니다(개인정보 없음).
+// 폼 주소는 저장소의 remote-config.json(reportUrl)에 적으면 다음 날 새벽 목록과 함께 모든 앱에 퍼집니다.
+function reportForm() {
+  const url = String(site?.feeds.config?.().reportUrl ?? packageInfo.chamssaem?.reportUrl ?? '');
+  return /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/.test(url) ? url : '';
+}
 function reportProblem() {
   let recent = '';
   try {
@@ -1203,15 +1208,19 @@ function reportProblem() {
     recent = text.split(/\r?\n/).filter((line) => /warn|error|fail/i.test(line)).slice(-12).join('\n')
       .replace(/[A-Z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\…').slice(0, 2500);
   } catch { /* 기록 없음 */ }
-  const body = [
-    '### 어떤 문제가 있었나요?', '(여기에 적어 주세요. 화면을 찍어 붙이면 더 좋아요.)', '',
-    '### 환경', `- 수업서랍 ${app.getVersion()}`, `- Windows ${process.getSystemVersion?.() ?? ''} · 화면 ${screen.getAllDisplays().length}개`,
-    `- 글자 크기 ${settings.fontScale} · 학년 ${settings.myGrade || '-'}`, '', '### 최근 기록', '```', recent || '(없음)', '```'
-  ].join('\n');
-  const url = new URL('https://github.com/bjh4042/cswidget/issues/new');
-  url.searchParams.set('title', `[문제] `);
-  url.searchParams.set('body', body);
-  shell.openExternal(url.href);
+  clipboard.writeText([
+    `수업서랍 ${app.getVersion()} · Windows ${process.getSystemVersion?.() ?? ''} · 화면 ${screen.getAllDisplays().length}개`,
+    `글자 크기 ${settings.fontScale} · 학년 ${settings.myGrade || '-'}`, '최근 기록:', recent || '(없음)'
+  ].join('\n'));
+  const form = reportForm();
+  if (!form) {
+    dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'문제 알리기 창은 곧 열릴 예정이에요.',
+      detail:'문제 정보(버전·최근 기록)를 복사해 두었어요. 수업서랍을 알려 준 분께 메시지로 붙여 넣어 보내 주세요.' });
+    return;
+  }
+  dialog.showMessageBox({ type:'info', title, buttons:['폼 열기'], message:'문제 정보를 복사해 두었어요.',
+    detail:"열리는 폼에 어떤 문제였는지 적고, '문제 정보' 칸에 붙여 넣기(Ctrl+V) 해 주세요." })
+    .then(() => shell.openExternal(form));
 }
 
 function openSettings() {

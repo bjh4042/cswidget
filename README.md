@@ -15,3 +15,7 @@
 - `npm ci` → `npm start` (실행), `npm test` (테스트)
 - 자세한 구조와 개인정보 안내: `docs/개발-안내.md`, `docs/README.txt`
 - 글꼴: Pretendard (SIL OFL 1.1, `web/fonts/OFL-NOTICE.txt`)
+
+## 문제 알리기 폼 주소 바꾸기
+`remote-config.json`의 `reportUrl`에 구글 폼 주소(https://forms.gle/… 또는 https://docs.google.com/forms/…)를 적어 커밋하면,
+다음 날 새벽 목록(feed)과 함께 설치된 모든 앱에 퍼집니다. 바로 퍼뜨리려면 Actions → feed → Run workflow.
