@@ -66,7 +66,7 @@ function pickRegion(region, button) {
   render();
 }
 function showRegions(results, query, live) {
-  if (results === null) { el('region-state').textContent = '인터넷 연결을 확인해 주세요. 나중에 로고 오른쪽 클릭 → 날씨에서 고를 수 있어요.'; return []; }
+  if (results === null) { el('region-state').textContent = '인터넷 연결을 확인해 주세요. 나중에 로고 오른쪽 클릭 → 설정 → 날씨에서 고를 수 있어요.'; return []; }
   el('region-state').textContent = results.length ? '맞는 지역을 눌러 고르세요.'
     : live ? `‘${query}’에 맞는 시·군이 없어요. ‘찾기’를 누르면 읍·면 이름까지 찾아봐요.` : '찾지 못했어요. 시·군 이름으로 다시 적어 보세요.';
   const buttons = results.map((region) => {

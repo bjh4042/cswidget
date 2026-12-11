@@ -23,7 +23,7 @@
       <button type="button" id="b-next" class="b-chip">다른 추천</button>
       <button type="button" id="b-share" class="b-chip">QR로 보내기</button>
       <button type="button" id="b-action" class="b-chip" hidden></button>
-      <button type="button" id="b-snooze" class="b-chip quiet" title="오늘은 말풍선을 다시 띄우지 않아요">오늘은 그만</button>
+      <button type="button" id="b-snooze" class="b-chip quiet" title="이번 주 일요일까지 말풍선을 띄우지 않아요">이번 주는 그만</button>
     </div>
   </div>
 </section>
@@ -43,29 +43,22 @@
         <button type="button" id="pick-next" class="quiet icon-only" title="다른 추천 보기" aria-label="다른 추천 보기">↻</button>
         <button type="button" id="pick-share" class="quiet icon-only qr-mark" title="학생 기기로 QR 공유" aria-label="QR 코드로 공유">QR</button>
         <button type="button" id="expand" class="quiet">메뉴</button>
-        <button type="button" id="snooze" class="quiet" title="오늘은 말풍선을 다시 띄우지 않아요">오늘은 그만</button>
+        <button type="button" id="snooze" class="quiet" title="이번 주 일요일까지 말풍선을 띄우지 않아요">이번 주는 그만</button>
       </div>
     </div>
-    <button type="button" id="tool-pick" class="quiet" hidden></button>
+    <!-- 1번: 메뉴는 오늘 추천 카드 + 알림 줄 + 큰 탭 셋 + 검색창 -->
+    <div id="info-lines" class="info-lines">
+      <button type="button" id="basket-line" class="info-line basket-line" hidden></button>
+      <button type="button" id="upcoming-line" class="info-line" hidden></button>
+    </div>
     <nav id="quick" aria-label="간편 메뉴" hidden>
-      <div class="quick-group"><span class="group-label">추천</span><div class="quick-row">
-        <button type="button" data-group="week" class="week-link">이번 주</button>
-        <button type="button" data-group="date">날짜별</button>
-        <button type="button" data-group="계기교육">계기교육</button>
-        <button type="button" data-group="교과교육">교과교육</button>
-      </div></div>
-      <div class="quick-group"><span class="group-label">자료</span><div class="quick-row">
-        <button type="button" data-group="blog">블로그</button>
-        <button type="button" data-group="youtube">채널 영상</button>
-        <button type="button" data-group="tools">수업 앱</button>
-        <button type="button" data-group="songs" class="songs-link" title="차곡차곡 노래">차곡차곡</button>
-      </div></div>
-      <div class="quick-group"><span class="group-label">내 자료</span><div class="quick-row two">
-        <button type="button" data-group="recent">최근 사용</button>
-        <button type="button" data-group="favorites">★ 즐겨찾기</button>
-      </div></div>
+      <div class="big-tabs">
+        <button type="button" data-group="week" data-scope="rec"><strong>추천</strong><small>이번 주 · 날짜별 · 계기 · 교과</small></button>
+        <button type="button" data-group="blog" data-scope="res"><strong>자료</strong><small>블로그 · 영상 · 앱 · 노래</small></button>
+        <button type="button" data-group="basket" data-scope="mine"><strong>내 자료</strong><small>바구니 · 최근 · 즐겨찾기</small></button>
+      </div>
       <button type="button" id="search-open" class="search-open"><span>찾는 자료를 적어 주세요</span><kbd>Ctrl+Alt+K</kbd></button>
-      <button type="button" id="usage" class="usage" hidden></button>
+      <p class="menu-hint">로고를 두 번 누르면 바로 검색 · 오른쪽 클릭은 설정</p>
     </nav>
     <div id="expanded" hidden>
       <p id="reply" class="subtitle" aria-live="polite"></p><span id="you" hidden></span>
@@ -84,6 +77,7 @@
         <button type="button" data-tab="youtube" data-in="res" aria-pressed="false">채널 영상</button>
         <button type="button" data-tab="tools" data-in="res" aria-pressed="false">수업 앱</button>
         <button type="button" data-tab="songs" data-in="res" aria-pressed="false">차곡차곡</button>
+        <button type="button" data-tab="basket" data-in="mine" aria-pressed="false">수업 바구니</button>
         <button type="button" data-tab="recent" data-in="mine" aria-pressed="false">최근 사용</button>
         <button type="button" data-tab="favorites" data-in="mine" aria-pressed="false">즐겨찾기</button>
       </nav>
@@ -102,6 +96,7 @@
         <select id="purpose" aria-label="앱 활용 상황" hidden><option value="">모든 활용</option><option>교과 교육</option><option>계기 교육</option><option>아침활동</option><option>교실놀이</option><option>기타</option></select>
         <select id="source-filter" aria-label="자료 출처" hidden><option value="">모든 출처</option><option value="blog">블로그</option><option value="youtube">유튜브</option><option value="tools">참코딩</option><option value="songs">차곡차곡</option></select>
       </div>
+      <div id="tag-chips" class="tag-chips" aria-label="이 무렵 많이 쓰인 해시태그" hidden></div>
       <div id="song-timer" class="timer-row" hidden>
         <label for="timer-minutes">재생 타이머 (화면에 크게 표시)</label>
         <select id="timer-minutes"><option value="0">끄기</option><option value="5">5분</option><option value="10">10분</option><option value="20">20분</option></select>

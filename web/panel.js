@@ -2,7 +2,7 @@ const el = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[data-tab]')];
 const sectionButtons = [...document.querySelectorAll('[data-section]')];
 const choices = [...document.querySelectorAll('[data-group]')];
-const labels = new Map([...tabs,...choices].map((button) => [button,button.textContent.trim()]));
+const labels = new Map(tabs.map((button) => [button,button.textContent.trim()]));
 const list = el('list');
 const query = el('search');
 const grade = el('grade');
@@ -13,10 +13,10 @@ const number = new Intl.NumberFormat('ko-KR');
 const date = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'numeric',day:'numeric'});
 const weekdays = ['월','화','수','목','금','토','일'];
 // 편의 9번: 탭 10개를 '추천 / 자료 / 내 자료' 세 묶음으로 나눴습니다.
-const sections = { rec:['week','date','계기교육','교과교육','all'], res:['blog','youtube','tools','songs'], mine:['recent','favorites'] };
+const sections = { rec:['week','date','계기교육','교과교육','all'], res:['blog','youtube','tools','songs'], mine:['basket','recent','favorites'] };
 const sectionOf = (group) => Object.keys(sections).find((key) => sections[key].includes(group)) ?? 'rec';
-const titles = {week:'이번 주 꾸러미',songs:'차곡차곡 노래',recent:'최근 사용',favorites:'즐겨찾기',all:'전체 검색',date:'날짜별 추천',
-  계기교육:'계기교육',교과교육:'교과교육',blog:'블로그 새 글',youtube:'채널 영상',tools:'수업 앱'};
+const titles = {basket:'수업 바구니',week:'이번 주 꾸러미',songs:'차곡차곡 노래',recent:'최근 사용',favorites:'즐겨찾기',all:'전체 검색',date:'날짜별 추천',
+  계기교육:'계기교육',교과교육:'교과교육',blog:'블로그',youtube:'채널 영상',tools:'수업 앱'};
 const expandedIds = new Set();
 // 뚝딱 4번 참고: 고른 단추가 '쿵' 하고 눌립니다. 목록이 다시 그려져도 새 단추에 이어서 보여 줍니다.
 let pendingThump = null;
@@ -139,7 +139,8 @@ function thumbnail(item) {
 
 const svgPaths = {
   qr:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2zM16 16h2v2h-2z',
-  chevron:'M6 9l6 6 6-6'
+  chevron:'M6 9l6 6 6-6',
+  basket:'M4 10h16l-1.6 9.2a1 1 0 0 1-1 .8H6.6a1 1 0 0 1-1-.8zM8.5 10l3.5-6 3.5 6M10 14v3M14 14v3'
 };
 function svgIcon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -203,6 +204,35 @@ function itemRow(item) {
   star.setAttribute('aria-pressed',String(Boolean(item.favorite)));
   const share = iconButton('qr','share','학생 기기로 QR 공유 (Q)',() => window.lessonPanel.command('share',item.id));
   share.dataset.share = item.id;
+  // 7번: 수업 바구니 — 바구니 안에서는 빼기, 밖에서는 날짜를 골라 담기
+  const inBasket = view.group === 'basket';
+  const basketDays = item.basket ?? [];
+  const chooser = textNode('div',null,'basket-pick');
+  chooser.hidden = true;
+  const basket = iconButton('basket',`basket${basketDays.length || inBasket ? ' on' : ''}`,
+    inBasket ? '바구니에서 빼기 (B)' : basketDays.length ? `바구니에 담음: ${basketDays.map(shortDay).join(', ')} (B)` : '수업 바구니에 담기 (B)',() => {
+      if (inBasket) { window.lessonPanel.command('unbasket',item.id); return; }
+      chooser.hidden = !chooser.hidden;
+      if (!chooser.hidden) chooser.querySelector('button')?.focus();
+    });
+  basket.dataset.basket = item.id;
+  if (!inBasket) {
+    chooser.append(textNode('span','언제 쓸까요?','basket-ask'));
+    for (const [label, day] of basketChoices()) {
+      const chip = textNode('button',label,`chip${basketDays.includes(day) ? ' picked' : ''}`);
+      chip.type = 'button';
+      chip.title = basketDays.includes(day) ? `${shortDay(day)} 바구니에서 빼기` : `${shortDay(day)} 수업에 담기`;
+      chip.addEventListener('click',() => { thumpLater(`.basket[data-basket="${CSS.escape(item.id)}"]`); window.lessonPanel.command('basket',`${day}|${item.id}`); });
+      chooser.append(chip);
+    }
+    const picker = textNode('input',null,'basket-date');
+    picker.type = 'date';
+    picker.min = view.date;
+    picker.title = '다른 날짜';
+    picker.setAttribute('aria-label','다른 수업 날짜');
+    picker.addEventListener('change',() => { if (picker.value) window.lessonPanel.command('basket',`${picker.value}|${item.id}`); });
+    chooser.append(picker);
+  }
 
   // 편의 11번: '미리보기' 줄을 없애고 오른쪽 ⌄ 버튼으로 펼칩니다.
   const details = textNode('div',null,'item-details');
@@ -230,9 +260,58 @@ function itemRow(item) {
   if (description) details.append(textNode('p',description));
 
   const top = textNode('div',null,'row-line');
-  top.append(button,star,share,more);
-  line.append(top,details);
+  top.append(button,basket,star,share,more);
+  line.append(top,chooser,details);
   return line;
+}
+
+const weekdayNames = ['일','월','화','수','목','금','토'];
+function shortDay(iso) {
+  const day = new Date(`${iso}T00:00:00Z`);
+  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}(${weekdayNames[day.getUTCDay()]})`;
+}
+// 오늘 · 내일 · 다음 수업일(금·토면 월요일) 세 칩, 나머지는 날짜 칸
+function basketChoices() {
+  const today = view.date;
+  const day = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const tomorrow = addDays(today, 1);
+  const nextSchool = addDays(today, day === 5 ? 3 : day === 6 ? 2 : 1);
+  const list = [['오늘', today]];
+  if (nextSchool === tomorrow) list.push(['내일', tomorrow]);
+  else list.push([`월요일`, nextSchool]);
+  const monday = addDays(today, ((8 - day) % 7) || 7);
+  if (!list.some(([, value]) => value === monday)) list.push(['다음 주 월', monday]);
+  return list;
+}
+
+// 9번: 해시태그 칩 — 지금 보는 목록에서, 이 무렵(앞뒤 한 달)에 올린 글의 해시태그를 많이 쓰인 순으로
+let activeTag = '';
+function seasonalTags(items) {
+  if (!view?.date) return [];
+  const target = Date.UTC(2001, Number(view.date.slice(5, 7)) - 1, Number(view.date.slice(8, 10)));
+  const counts = new Map();
+  for (const item of items) {
+    if (!item.hashtags?.length || !item.published) continue;
+    const posted = new Date(item.published + 9 * 3600000);
+    let gap = Math.abs(Date.UTC(2001, posted.getUTCMonth(), posted.getUTCDate()) - target) / 86400000;
+    if (gap > 182) gap = 365 - gap;
+    if (gap > 31) continue;
+    for (const tag of item.hashtags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts].filter(([, count]) => count >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag]) => tag);
+}
+function renderTags(items) {
+  const box = el('tag-chips');
+  const tags = ['songs','tools','recent','favorites','basket'].includes(view.group) ? [] : seasonalTags(items);
+  if (activeTag && !tags.includes(activeTag)) tags.unshift(activeTag);
+  box.hidden = !tags.length;
+  box.replaceChildren(...tags.map((tag) => {
+    const chip = textNode('button',`#${tag}`,'tag-chip');
+    chip.type = 'button';
+    chip.setAttribute('aria-pressed',String(tag === activeTag));
+    chip.addEventListener('click',() => { activeTag = activeTag === tag ? '' : tag; limit = 48; renderList(); list.scrollTop = 0; });
+    return chip;
+  }));
 }
 
 function normalize(input) {
@@ -242,16 +321,19 @@ function normalize(input) {
 function renderList() {
   if (!view) return;
   const words = normalize(query.value).split(/\s+/).filter(Boolean);
-  const gradeNumber = view.group === 'songs' ? 0 : parseInt(grade.value,10);
+  // 5번: 학년 거르기는 학년이 정해진 자료에만. 학년 정보가 없거나 전 학년 자료는 그대로 둡니다. 내 자료는 거르지 않습니다.
+  const gradeNumber = ['songs','basket','recent','favorites'].includes(view.group) ? 0 : parseInt(grade.value,10);
   const items = view.items.map((item) => {
     const title = normalize(item.title);
     const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,...(item.hashtags ?? []),item.origin,
-      ...(item.aliases ?? []),...item.grades.map((value) => `${value}학년`)].filter(Boolean).join(' '));
+      ...(item.aliases ?? []),...(item.grades ?? []).map((value) => `${value}학년`)].filter(Boolean).join(' '));
     const score = words.reduce((sum,word) => sum + (title.includes(word) ? 2 : 0),0);
     return {item,searchText,score};
   });
+  renderTags(view.items);
   const rows = items.filter(({item,searchText}) => {
-    return (!gradeNumber || item.grades.includes(gradeNumber))
+    return (!activeTag || item.hashtags?.includes(activeTag))
+      && (!gradeNumber || !item.grades?.length || item.grades.length >= 6 || item.grades.includes(gradeNumber))
       && (view.group !== 'tools' || !purpose.value || purpose.value === item.category)
       && (!['all','date'].includes(view.group) || !source.value || item.sources?.includes(source.value))
       && words.every((word) => searchText.includes(word));
@@ -261,6 +343,7 @@ function renderList() {
   const emptyText = words.length ? '조건에 맞는 자료가 없습니다.'
     : view.group === 'recent' ? '열거나 재생한 자료가 여기에 표시됩니다.'
     : view.group === 'favorites' ? '자료 옆 ☆를 누르면 여기에 모아 둡니다. 해마다 쓰는 자료를 담아 두세요.'
+    : view.group === 'basket' ? '자료 옆 바구니를 누르고 수업 날짜를 고르면 여기에 모여요. 그날 아침에 알려 드려요.'
     : view.group === 'week' ? '이번 주에 맞춘 계기교육·시기별 자료가 아직 없어요. 날짜별 추천에서 찾아보세요.'
     : '조건에 맞는 자료가 없습니다.';
   if (!rows.length) fragment.append(textNode('li',emptyText,'empty'));
@@ -423,6 +506,7 @@ function replyText(count) {
   if (words) return count ? `‘${words}’ 자료를 ${count}개 찾았어요.` : `‘${words}’ 자료는 아직 없어요. 다른 낱말로 찾아볼까요?`;
   if (view.group === 'week') return count ? `이번 주에 쓸 자료 ${count}개를 골랐어요.` : '이번 주에 맞춘 자료가 아직 없어요.';
   if (view.group === 'recent') return count ? `최근에 연 자료 ${count}개예요.` : '아직 연 자료가 없어요.';
+  if (view.group === 'basket') return count ? `수업 바구니에 담은 자료 ${count}개예요.` : '바구니가 비어 있어요. 자료 옆 바구니를 눌러 수업 날짜에 담아 보세요.';
   if (view.group === 'favorites') return count ? `즐겨찾기한 자료 ${count}개예요.` : '아직 즐겨찾기가 없어요. 자료 옆 ☆를 눌러 보세요.';
   if (view.group === 'date' && view.lessonDate) {
     const [, month, day] = view.lessonDate.split('-').map(Number);
@@ -465,13 +549,15 @@ function applyView(next) {
   el('today').hidden = listing;
   el('expand').hidden = !bubble;
   el('expand').textContent = view.bubbleAction?.label ?? '메뉴';
-  // 소비 15번: 이번 학기 활용 기록 한 줄
-  el('usage').hidden = !menu || !view.usageText;
-  el('usage').textContent = view.usageText ? `${view.usageText} ›` : '';
+  // 7·10번: 메뉴 위 알림 줄 — 오늘 바구니, 다가오는 기념일
+  el('basket-line').hidden = !menu || !view.basketToday;
+  el('basket-line').textContent = view.basketToday ? `오늘 수업 바구니 ${view.basketToday}개 ›` : '';
+  const upcoming = view.upcoming;
+  el('upcoming-line').hidden = !menu || !upcoming?.count;
+  el('upcoming-line').textContent = upcoming ? `${upcoming.label} ${upcoming.days ? `D-${upcoming.days}` : '오늘'} · 자료 ${upcoming.count}개 ›` : '';
+  el('info-lines').hidden = !menu || (el('basket-line').hidden && el('upcoming-line').hidden);
   el('snooze').hidden = !bubble;
   el('pick-next').hidden = (view.pickCount ?? 0) < 2;
-  el('tool-pick').hidden = !menu || !view.toolPick;
-  el('tool-pick').textContent = view.toolPick ? `오늘의 앱 · ${view.toolPick.title} ↗` : '';
   const section = sectionOf(view.group);
   for (const button of sectionButtons) button.setAttribute('aria-pressed',String(button.dataset.section === section));
   for (const tab of tabs) tab.hidden = tab.dataset.in !== section;
@@ -480,7 +566,7 @@ function applyView(next) {
   el('date-row').hidden = !listing || view.group !== 'date';
   if (view.lessonDate && lessonDate.value !== view.lessonDate) lessonDate.value = view.lessonDate;
   if (listing && view.group === 'date') renderWeek();
-  grade.hidden = view.group === 'songs';
+  grade.hidden = ['songs','basket','recent','favorites'].includes(view.group);
   el('song-timer').hidden = !listing || view.group !== 'songs';
   el('timer-minutes').value = String(view.timerMinutes ?? 0);
   el('label').textContent = listing ? (titles[view.group] ?? '자료 찾아보기') : '참쌤스쿨';
@@ -506,9 +592,19 @@ function applyView(next) {
   el('sync-text').textContent = currentCount ? `새 자료 ${currentCount}개 · ${view.statusShort}` : view.statusShort;
   el('mark-read').hidden = !currentCount;
   el('refresh').disabled = view.syncing;
-  for (const button of [...tabs,...choices]) {
-    const scope = button.dataset.tab ?? button.dataset.group;
-    const count = scope === 'all' ? view.newTotal : view.counts?.[scope];
+  // 큰 탭: 자료에는 새 자료 수, 내 자료에는 오늘 바구니 수
+  for (const button of choices) {
+    const count = button.dataset.scope === 'res' ? ['blog','youtube','tools','songs'].reduce((sum,key) => sum + (view.counts?.[key] ?? 0),0)
+      : button.dataset.scope === 'mine' ? (view.basketToday ?? 0) : 0;
+    const strong = button.querySelector('strong');
+    const badge = strong.querySelector('.count');
+    if (count && !badge) strong.append(textNode('span',String(count),'count'));
+    else if (count) badge.textContent = String(count);
+    else badge?.remove();
+  }
+  for (const button of tabs) {
+    const scope = button.dataset.tab;
+    const count = scope === 'all' ? view.newTotal : scope === 'basket' ? view.basketToday : view.counts?.[scope];
     // 새 자료 개수는 글자 뒤 작은 빨간 숫자로 붙입니다.
     const text = labels.get(button);
     if (button.dataset.count !== String(count ?? 0) || button.firstChild?.textContent !== text) {
@@ -517,9 +613,11 @@ function applyView(next) {
     }
     button.classList.toggle('has-new',Boolean(count));
   }
+  if (newSession || differentView) activeTag = '';
   if (newSession) {
     query.value = '';
-    grade.value = '';
+    // 5번: 처음에 고른 내 학년이 기본
+    grade.value = view.myGrade ? `${view.myGrade}학년` : '';
     purpose.value = '';
     source.value = '';
     list.scrollTop = 0;
@@ -599,14 +697,15 @@ el('expand').addEventListener('click',() => {
   if (view?.bubbleAction?.group) window.lessonPanel.command('browse',view.bubbleAction.group);
   else window.lessonPanel.command('expand');
 });
-el('usage').addEventListener('click',() => window.lessonPanel.command('usage'));
+el('basket-line').addEventListener('click',() => window.lessonPanel.command('browse','basket'));
+el('upcoming-line').addEventListener('click',() => window.lessonPanel.command('upcoming'));
 el('search-open').addEventListener('click',() => window.lessonPanel.command('search',''));
 el('refresh').addEventListener('click',() => window.lessonPanel.command('refresh'));
 el('snooze').addEventListener('click',() => window.lessonPanel.command('snooze'));
 el('pick-next').addEventListener('click',() => window.lessonPanel.command('next-pick'));
 el('pick-share').addEventListener('click',() => { if (view?.today) window.lessonPanel.command('share',view.today.id); });
 el('pick-open').addEventListener('click',() => { if (view?.today) window.lessonPanel.command('open',view.today.id); });
-el('tool-pick').addEventListener('click',() => { if (view?.toolPick) window.lessonPanel.command('open',view.toolPick.id); });
+
 
 // 편의 5번: 키보드만으로 고르기 — ↑↓ 이동, Enter 열기, F 즐겨찾기, Q 공유, →/← 미리보기
 function moveFocus(step) {
@@ -636,6 +735,7 @@ window.addEventListener('keydown',(event) => {
       const key = event.key.toLowerCase();
       if (key === 'f') { event.preventDefault(); line.querySelector('.star')?.click(); return; }
       if (key === 'q') { event.preventDefault(); line.querySelector('.share')?.click(); return; }
+      if (key === 'b') { event.preventDefault(); line.querySelector('.basket')?.click(); return; }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         const more = line.querySelector('.more');
         if ((more.getAttribute('aria-expanded') === 'true') !== (event.key === 'ArrowRight')) more.click();

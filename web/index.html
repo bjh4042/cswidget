@@ -48,18 +48,20 @@
     <h2 id="watch-title"></h2>
     <div class="watch-tools">
       <button type="button" id="share-watch" class="tool" hidden title="학생 기기로 QR 공유">QR 공유</button>
-      <button type="button" id="display-watch" class="tool" hidden title="전자칠판·TV 쪽 화면으로 옮겨 전체 화면">다른 화면으로</button>
-      <button type="button" id="full-watch" class="tool" hidden title="전체 화면 (F11)">전체 화면</button>
+      <button type="button" id="present-watch" class="tool present" hidden title="전자칠판·TV가 있으면 그쪽에 전체 화면으로, 학생용 QR과 함께 (F11 · 끄기 Esc)">수업 화면</button>
       <button type="button" id="close-watch" class="return">자료 목록으로 <span aria-hidden="true">×</span></button>
     </div>
   </div>
   <div class="watch-main">
-    <div class="player-wrap"><div id="player-area" class="player-area"></div><div id="big-timer" class="big-timer" hidden aria-live="off"></div></div>
+    <div class="player-wrap"><div id="player-area" class="player-area"></div><div id="big-timer" class="big-timer" hidden aria-live="off"></div>
+      <!-- 6번: 수업 화면일 때 모서리에 학생용 QR과 활동 타이머 -->
+      <aside id="present-qr" class="present-qr" hidden><img alt="이 자료를 학생 기기에서 여는 QR 코드"><span>휴대폰·태블릿으로 찍으면 열려요</span></aside>
+      <div id="present-timer" class="present-timer" hidden><span>활동 타이머</span><button type="button" data-minutes="3">3분</button><button type="button" data-minutes="5">5분</button><button type="button" data-minutes="10">10분</button><button type="button" data-minutes="0">끄기</button></div></div>
     <div class="watch-foot"><p id="player-status" aria-live="polite"></p><a id="watch-source" href="#" target="_blank" rel="noopener">수업 자료 출처 ↗</a></div>
     <!-- 시안 ③: 블로그 글 속 영상이면 그 글의 첨부파일·자료 링크 -->
     <section id="materials" class="materials" hidden aria-labelledby="materials-title">
       <div class="materials-say"><span class="m-avatar" aria-hidden="true"><img src="/assets/logo.png" alt=""></span><p>이 영상에 쓰는 자료도 있어요. 아래에서 바로 받으세요!</p></div>
-      <div class="materials-head"><h3 id="materials-title">이 글의 자료</h3><a id="materials-post" href="#" target="_blank" rel="noopener">블로그 글에서 전체 보기 ↗</a></div>
+      <div class="materials-head"><h3 id="materials-title">이 글의 자료</h3><span class="materials-actions"><button type="button" id="materials-all" class="tool" hidden>모두 받기</button><a id="materials-post" href="#" target="_blank" rel="noopener">블로그 글에서 전체 보기 ↗</a></span></div>
       <div id="materials-list" class="materials-grid"></div>
       <p class="materials-note">파일은 참쌤스쿨 블로그 글에 올린 첨부파일을 그대로 받아 다운로드 폴더에 저장해요.</p>
     </section>

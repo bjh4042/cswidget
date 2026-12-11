@@ -179,3 +179,22 @@ button:disabled { opacity: .64; cursor: wait; }
 .music-player .watch-main { margin: 8px auto; }
 .music-player .watch-foot { padding: 6px 0; font-size: 12px; }
 .music-player .big-timer { font-size: clamp(32px, 9vw, 64px); }
+
+/* ── 6번: 수업 화면(전체 화면) ─────────────────────────── */
+.tool.present { background: #9be0bc; color: #0f2a20; font-weight: 800; }
+.presenting .watch-head, .presenting .watch-foot, .presenting .materials { display: none !important; }
+.presenting .watch-main { width: min(100vw, calc(100vh * 16 / 9)); margin: 0 auto; }
+.presenting.desktop-player .has-materials .player-wrap { max-width: none; }
+.presenting .player-wrap { height: 100vh; display: flex; align-items: center; }
+.presenting .player-area { width: 100%; }
+.present-qr { position: fixed; right: 18px; bottom: 18px; z-index: 5; display: grid; justify-items: center; gap: 6px; padding: 10px 10px 8px;
+  border-radius: 14px; background: #ffffff; color: #17211d; box-shadow: 0 6px 24px #0008; font-size: 12px; font-weight: 700; }
+.present-qr img { width: clamp(110px, 14vh, 180px); height: auto; display: block; }
+.present-timer { position: fixed; left: 18px; bottom: 18px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-radius: 999px; background: #0f2a20cc; color: #e8f5ee; font-size: 13px; font-weight: 700; opacity: .35; transition: opacity .2s; }
+.present-timer:hover, .present-timer:focus-within { opacity: 1; }
+.present-timer button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: #ffffff22; color: inherit; font: inherit; cursor: pointer; }
+.present-timer button:hover { background: #ffffff44; }
+.presenting .big-timer { font-size: clamp(48px, 12vh, 120px); }
+.materials-actions { display: flex; align-items: baseline; gap: 12px; }
+#materials-all { min-height: 30px; }

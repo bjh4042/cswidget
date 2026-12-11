@@ -2,7 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('lessonPlayback', {
   window(action) {
-    if (['fullscreen','display','share'].includes(action)) ipcRenderer.send('player:window', action);
+    if (['fullscreen','display','share','present'].includes(action)) ipcRenderer.send('player:window', action);
+  },
+  // 6번: 수업 화면이 켜지고 꺼질 때(켜질 때는 학생용 QR 그림)
+  present(handler) {
+    ipcRenderer.removeAllListeners('player:present');
+    ipcRenderer.on('player:present', (_event, on, qr) => handler(on === true, typeof qr === 'string' && qr.startsWith('data:image/svg+xml;base64,') ? qr : ''));
   },
   related(token, handler) {
     ipcRenderer.removeAllListeners('player:related');

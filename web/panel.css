@@ -94,6 +94,38 @@ button { cursor: pointer; }
 .usage { align-self: center; border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 8px; border-radius: 6px; }
 .usage:hover { color: var(--accent); background: var(--soft); }
 
+/* ── 1번: 큰 탭 셋 · 알림 줄 · 도움말 한 줄 ─────────────────── */
+.big-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.big-tabs button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-align: left; }
+.big-tabs button:hover { background: var(--hover); border-color: #cfdad3; }
+.big-tabs strong { display: flex; align-items: center; font-size: 15px; font-weight: 750; color: var(--fg); }
+.big-tabs small { font-size: 11px; line-height: 1.35; color: var(--muted); }
+.info-lines { display: flex; flex-direction: column; gap: 5px; }
+.info-line { display: flex; align-items: center; width: 100%; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; text-align: left; }
+.info-line::before { content: ''; flex-shrink: 0; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: currentColor; }
+.basket-line { background: #fff3dc; color: #8a5300; }
+:root[data-theme=dark] .basket-line { background: #3d3020; color: #ffd28a; }
+.info-line:hover { filter: brightness(0.97); }
+.menu-hint { margin: 0; font-size: 11.5px; color: var(--faint); text-align: center; }
+
+/* ── 7번: 수업 바구니 ─────────────────────────────────────── */
+.icon-btn.basket.on { color: #c47a00; }
+.icon-btn.basket.on svg { fill: #ffd48a; }
+.basket-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 2px 8px 8px 78px; }
+.basket-ask { font-size: 12px; font-weight: 650; color: var(--muted); margin-right: 2px; }
+.basket-pick .chip { min-height: 28px; font-size: 12px; }
+.basket-pick .chip.picked { background: #ffd48a; border-color: #e7b45a; color: #5c3a00; }
+.basket-date { min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 12px; }
+
+/* ── 9번: 해시태그 칩 ─────────────────────────────────────── */
+.tag-chips { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+.tag-chips::-webkit-scrollbar { display: none; }
+.tag-chip { flex-shrink: 0; min-height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft);
+  color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.tag-chip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+
 /* ── 펼친 목록 ───────────────────────────────────────────── */
 #expanded { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 #sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 11px; background: var(--soft); }

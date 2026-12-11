@@ -467,8 +467,7 @@ function showDesktopVideo(item) {
   // 편의 1·2번: 영상 창에서도 QR 공유, 다른 화면으로 옮기기, 전체 화면
   const controls = window.lessonPlayback?.window;
   el('share-watch').hidden = !controls;
-  el('full-watch').hidden = !controls;
-  el('display-watch').hidden = !controls || item.screens < 2;
+  el('present-watch').hidden = !controls || Boolean(item.music);
   openVideo(item);
   if (!item.music) showMaterials(item);
 }
@@ -481,6 +480,10 @@ function showMaterials(item) {
   el('watch').classList.remove('has-materials');
   if (!item.token || !window.lessonPlayback?.materials) return;
   const cards = new Map();
+  let queue = [];
+  let lastQueued = null;
+  el('materials-all').hidden = true;
+  el('materials-all').disabled = false;
   window.lessonPlayback.materials(item.token, (type, ...data) => {
     if (type === 'list') {
       const [list, postUrl] = data;
@@ -508,9 +511,21 @@ function showMaterials(item) {
           extra.append(button);
         }
         card.append(main, extra);
-        cards.set(material.index, { card, status, extra, main });
+        cards.set(material.index, { card, status, extra, main, file:material.kind !== 'link', done:false });
         return card;
       }));
+      // 8번: 파일이 둘 이상이면 '모두 받기' — 하나씩 차례로 받고, 다 받으면 받은 폴더를 엽니다.
+      const files = list.filter((material) => material.kind !== 'link');
+      el('materials-all').hidden = files.length < 2;
+      el('materials-all').textContent = `모두 받기 (${files.length})`;
+      el('materials-all').onclick = () => {
+        queue = files.map((material) => material.index).filter((index) => !cards.get(index)?.done);
+        if (!queue.length) { window.lessonPlayback.material(item.token, files.at(-1).index, 'folder'); return; }
+        el('materials-all').disabled = true;
+        el('materials-all').textContent = '받는 중…';
+        lastQueued = queue.at(-1);
+        window.lessonPlayback.material(item.token, queue.shift());
+      };
       section.hidden = false;
       el('watch').classList.add('has-materials');
     }
@@ -519,21 +534,71 @@ function showMaterials(item) {
       const entry = cards.get(index);
       if (!entry) return;
       if (state === 'progress') entry.status.textContent = detail === null ? '받는 중…' : `받는 중… ${detail}%`;
-      if (state === 'done') { entry.status.textContent = '받았어요 · 다운로드 폴더'; entry.extra.hidden = false; entry.card.classList.add('done'); }
+      if (state === 'done') { entry.status.textContent = '받았어요 · 다운로드 폴더'; entry.extra.hidden = false; entry.card.classList.add('done'); entry.done = true; }
       if (state === 'failed') entry.status.textContent = '받지 못했어요 · 다시 누르기';
+      if ((state === 'done' || state === 'failed') && lastQueued !== null) {
+        if (queue.length) window.lessonPlayback.material(item.token, queue.shift());
+        else {
+          const all = el('materials-all');
+          all.disabled = false;
+          all.textContent = '받은 폴더 열기';
+          const folderIndex = [...cards].find(([, value]) => value.done)?.[0];
+          if (folderIndex !== undefined) window.lessonPlayback.material(item.token, folderIndex, 'folder');
+          lastQueued = null;
+        }
+      }
     }
   });
 }
 
 el('close-watch').addEventListener('click', () => watch.close());
 el('share-watch').addEventListener('click', () => window.lessonPlayback?.window('share'));
-el('display-watch').addEventListener('click', () => window.lessonPlayback?.window('display'));
-el('full-watch').addEventListener('click', () => window.lessonPlayback?.window('fullscreen'));
+el('present-watch').addEventListener('click', () => window.lessonPlayback?.window('present'));
+// 6번: 수업 화면 — 모서리 QR, 활동 타이머(벽시계로 세고, 끝나면 '끝!')
+let activityTimer = null;
+function stopActivity() {
+  clearInterval(activityTimer);
+  activityTimer = null;
+  if (!document.documentElement.classList.contains('presenting') || !el('big-timer').dataset.activity) return;
+  el('big-timer').hidden = true;
+  delete el('big-timer').dataset.activity;
+}
+for (const button of document.querySelectorAll('#present-timer [data-minutes]')) {
+  button.addEventListener('click', () => {
+    stopActivity();
+    const minutes = Number(button.dataset.minutes);
+    if (!minutes) return;
+    const end = Date.now() + minutes * 60000;
+    const big = el('big-timer');
+    big.dataset.activity = '1';
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      big.hidden = false;
+      big.textContent = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '끝!';
+      big.classList.toggle('ending', left <= 30);
+      if (!left) { clearInterval(activityTimer); activityTimer = null; }
+    };
+    tick();
+    activityTimer = setInterval(tick, 250);
+  });
+}
+window.lessonPlayback?.present?.((on, qr) => {
+  document.documentElement.classList.toggle('presenting', on);
+  el('present-watch').textContent = on ? '수업 화면 끝내기' : '수업 화면';
+  el('present-qr').hidden = !on || !qr;
+  if (qr) el('present-qr').querySelector('img').src = qr;
+  el('present-timer').hidden = !on;
+  if (!on) { clearInterval(activityTimer); activityTimer = null; if (el('big-timer').dataset.activity) { el('big-timer').hidden = true; delete el('big-timer').dataset.activity; } }
+});
 el('big-timer').addEventListener('click', () => el('big-timer').classList.toggle('small'));
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'F11' && window.lessonPlayback?.window) { event.preventDefault(); window.lessonPlayback.window('fullscreen'); }
+  if (event.key === 'F11' && window.lessonPlayback?.window) { event.preventDefault(); window.lessonPlayback.window('present'); }
 });
 window.addEventListener('pagehide', () => playbackMonitor?.close());
+// 수업 화면에서 Esc는 창을 닫지 않고 수업 화면만 끝냅니다.
+watch.addEventListener('cancel', (event) => {
+  if (document.documentElement.classList.contains('presenting')) { event.preventDefault(); window.lessonPlayback?.window('present'); }
+});
 watch.addEventListener('close', () => {
   stopPlayer();
   if (document.documentElement.classList.contains('desktop-player')) { window.close(); return; }

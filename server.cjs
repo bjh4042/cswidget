@@ -20,7 +20,7 @@ const policy = [
   "default-src 'self'",
   "script-src 'self' https://www.youtube.com https://s.ytimg.com",
   "frame-src https://www.youtube-nocookie.com",
-  "img-src 'self' https://i.ytimg.com https://blog.kakaocdn.net https://t1.daumcdn.net https://tistory1.daumcdn.net https://i1.daumcdn.net https://www.chamssaem.kr https://chamssaem.kr https://ivraxclebyfkyimirole.supabase.co",
+  "img-src 'self' data: https://i.ytimg.com https://blog.kakaocdn.net https://t1.daumcdn.net https://tistory1.daumcdn.net https://i1.daumcdn.net https://www.chamssaem.kr https://chamssaem.kr https://ivraxclebyfkyimirole.supabase.co",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'"

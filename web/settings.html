@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<title>수업서랍 설정</title>
+<link rel="stylesheet" href="settings.css">
+<script defer src="settings.js"></script>
+</head>
+<body>
+<main>
+  <header><img src="assets/logo.png" alt="" class="logo"><div><h1>설정</h1><p class="sub">바꾸면 바로 적용돼요.</p></div></header>
+
+  <section aria-labelledby="s-class">
+    <h2 id="s-class">수업</h2>
+    <div class="row"><label for="myGrade">내 학년</label>
+      <select id="myGrade" data-key="myGrade" data-number><option value="0">정하지 않음</option><option value="1">1학년</option><option value="2">2학년</option><option value="3">3학년</option><option value="4">4학년</option><option value="5">5학년</option><option value="6">6학년</option></select></div>
+    <p class="hint">고른 학년 자료가 먼저 나와요.</p>
+    <div class="row"><label for="alertMode">아침 말풍선</label>
+      <select id="alertMode" data-key="alertMode"><option value="daily">하루 한 번 (아침)</option><option value="off">띄우지 않기</option></select></div>
+    <p class="hint">오늘 바구니 · 아침 노래 · 이번 주 꾸러미 · 새 영상 중 하나만 알려 줘요.</p>
+    <div class="row"><label for="morningSong">아침 노래 (평일)</label><select id="morningSong" data-key="morningSong" data-number-or="off"></select></div>
+    <div class="row"><label for="quiet">수업 시간엔 조용히</label><input type="checkbox" id="quiet" data-key="quiet" role="switch"></div>
+    <div class="row sub-row" data-needs="quiet"><label for="quietStart">시간</label>
+      <span class="pair"><select id="quietStart" data-key="quietStart" data-number></select><span>~</span><select id="quietEnd" data-key="quietEnd" data-number></select></span></div>
+    <div class="row sub-row" data-needs="quiet"><label for="hideBadgeInQuiet">그 시간엔 로고도 숨기기</label><input type="checkbox" id="hideBadgeInQuiet" data-key="hideBadgeInQuiet" role="switch"></div>
+  </section>
+
+  <section aria-labelledby="s-screen">
+    <h2 id="s-screen">화면</h2>
+    <div class="row"><label for="fontScale">글자 크기</label><select id="fontScale" data-key="fontScale" data-number></select></div>
+    <div class="row"><label for="size">로고 크기</label>
+      <select id="size" data-key="size"><option value="small">작게</option><option value="normal">보통</option><option value="large">크게</option></select></div>
+    <div class="row"><label for="logoTheme">로고 배경</label>
+      <select id="logoTheme" data-key="logoTheme"><option value="system">시스템 설정 사용</option><option value="light">흰 배경</option><option value="dark">검정 배경</option></select></div>
+    <div class="row"><label for="playerDisplay">영상 띄울 화면</label>
+      <select id="playerDisplay" data-key="playerDisplay"><option value="same">로고가 있는 화면</option><option value="other">다른 화면(전자칠판·TV)</option></select></div>
+    <div class="row"><label for="dockEdges">화면 가장자리에 붙이기</label><input type="checkbox" id="dockEdges" data-key="dockEdges" role="switch"></div>
+    <div class="row"><label for="onTop">항상 위에</label><input type="checkbox" id="onTop" data-key="onTop" role="switch"></div>
+    <div class="row"><span>로고</span><button type="button" class="quiet" data-action="logo" id="logo-button">잠시 숨기기</button></div>
+    <p class="hint">숨긴 로고는 Ctrl+Alt+K를 누르면 다시 나와요.</p>
+  </section>
+
+  <section aria-labelledby="s-weather">
+    <h2 id="s-weather">날씨</h2>
+    <div class="row"><span>학교 지역</span><button type="button" class="quiet" data-action="region" id="region-button">고르기</button></div>
+    <div class="row"><label for="snowEffect">눈이 오면 대화창에 눈 내리기</label><input type="checkbox" id="snowEffect" data-key="snowEffect" role="switch"></div>
+    <div class="row"><span>눈 효과</span><button type="button" class="quiet" data-action="snow">30초 미리 보기</button></div>
+  </section>
+
+  <section aria-labelledby="s-start" id="start-section">
+    <h2 id="s-start">시작</h2>
+    <div class="row"><label for="startup">Windows 켤 때 함께 켜기</label><input type="checkbox" id="startup" data-key="startup" role="switch"></div>
+  </section>
+
+  <section aria-labelledby="s-more">
+    <h2 id="s-more">도움</h2>
+    <div class="links">
+      <button type="button" class="link" data-action="usage">이번 학기 사용 기록</button>
+      <button type="button" class="link" data-action="welcome">처음 안내 다시 보기</button>
+      <button type="button" class="link" data-action="update">업데이트 확인</button>
+      <button type="button" class="link" data-action="diagnostics">문제 정보 복사</button>
+      <button type="button" class="link" data-action="logs">로그 폴더 열기</button>
+      <button type="button" class="link" data-action="about">프로그램 정보 · 개인정보 안내</button>
+    </div>
+    <p class="version" id="version"></p>
+  </section>
+</main>
+</body>
+</html>
