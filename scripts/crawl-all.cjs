@@ -70,7 +70,8 @@ async function crawlBlog() {
   const categoryOf = new Map();
   for (const [href, name] of categories) {
     try {
-      const entries = await crawlBlogList(`https://chamssaem.com${encodeURI(decodeURI(href))}`, 300, name);
+      // 주소는 블로그가 준 그대로 씁니다('&'·','가 든 분류 이름이 두 번 인코딩되어 빈 목록이 되던 문제 수정).
+      const entries = await crawlBlogList(`https://chamssaem.com${href}`, 300, name);
       for (const entry of entries) {
         const previous = categoryOf.get(entry.id);
         if (!previous || name.split('/').length > previous.split('/').length) categoryOf.set(entry.id, name);
@@ -83,10 +84,10 @@ async function crawlBlog() {
   const fromRss = new Map(rss.map((item) => [item.id, item]));
   const records = all.map((entry) => {
     const recent = fromRss.get(entry.id);
+    // 분류는 블로그 분류 페이지에서 찾은 전체 경로('참쌤스쿨 에듀박스/수업자료 나눔')를 먼저 씁니다.
     const category = categoryOf.get(entry.id);
-    const leaf = category ? category.split('/').pop() : null;
     return { ...entry, ...(recent ?? {}),
-      categories:recent?.categories?.length ? recent.categories : leaf ? [leaf] : [],
+      categories:category ? [category] : recent?.categories?.length ? recent.categories : [],
       dateOnly:!recent, firstSeen:0 };
   });
   for (const item of rss) if (!records.some((record) => record.id === item.id)) records.unshift({ ...item, firstSeen:0 });

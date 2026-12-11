@@ -1,0 +1,10 @@
+body { overflow: hidden; }
+main { display: flex; flex-direction: column; height: 100vh; padding-bottom: 16px; }
+#notes { flex: 1; min-height: 0; overflow: auto; margin-top: 10px; padding-right: 6px; }
+#notes h2 { margin: 16px 0 6px; font-size: 14px; }
+#notes ul { margin: 0; padding-left: 18px; }
+#notes li { margin: 5px 0; line-height: 1.55; }
+#notes p { margin: 6px 0; color: var(--muted); }
+#notes b { color: var(--fg); }
+.actions { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
+.primary { min-height: 38px; padding: 0 22px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-fg); font-weight: 750; cursor: pointer; }

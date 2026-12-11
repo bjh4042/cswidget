@@ -438,7 +438,8 @@ function drawPanel() {
     bubble:mode === 'bubble' ? { direction:placement.direction, align:placement.align, tail:placement.tail, tailAt:placement.tailAt } : null,
     greeting:greeting(), weather:weatherView(), snow:snowActive(), acrylic:panelAcrylic,
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
-    upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length
+    upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
+    categoryOrder:mode === 'list' && group === 'blog' ? models.categoryOrder : []
   });
   focusRequest = null;
   searchRequest = null;
@@ -1026,7 +1027,7 @@ function badgeMenu() {
     { label:`새 버전 ${updateInfo.version} 받는 중… ${updateInfo.percent ?? 0}%`, click:() => runUpdateCheck(true) },
     { type:'separator' }
   ] : updateInfo.status === 'available' ? [
-    { label:`새 버전 ${updateInfo.version} 받기`, click:() => openUpdatePage() },
+    { label:`새 버전 ${updateInfo.version} 설치…`, click:() => (autoUpdater ? askToInstall(true) : openUpdatePage()) },
     { type:'separator' }
   ] : [];
   return Menu.buildFromTemplate([
@@ -1246,22 +1247,21 @@ function redirectTarget(target, timeout = 12000) {
 // 앱을 끌 때 저절로 설치합니다. 받아 둔 뒤 아무도 쓰지 않는 시간(수업 전·후, 창이 다 닫혀 있을 때)이면 바로 다시 시작해 적용합니다.
 let autoUpdater = null;
 let manualCheck = false;
-let installAfterDownload = false;  // '업데이트 확인'을 눌렀으면 다 받는 대로 바로 설치하고 다시 켭니다.
+// 1.0: 새 버전이 있으면 먼저 묻습니다 — "새 버전이 있어요. 설치할까요?" [설치] [나중에]
+// '설치'를 누르면 받는 대로 설치하고 다시 켜지고, 켜진 뒤 '업데이트 내역' 창을 띄웁니다.
+// '나중에'를 누르면 그날은 다시 묻지 않습니다. 영상·노래를 보는 중이거나 수업 시간(조용히)이면 끝난 뒤에 묻습니다.
 function setupAutoUpdater() {
   if (!app.isPackaged || process.platform !== 'win32' || process.env.PORTABLE_EXECUTABLE_DIR) return;
   try { ({ autoUpdater } = require('electron-updater')); } catch (error) { log.warn('electron-updater unavailable', error.message); return; }
   autoUpdater.logger = { info:(...a) => log.info('[updater]', ...a), warn:(...a) => log.warn('[updater]', ...a), error:(...a) => log.warn('[updater]', ...a), debug:() => {} };
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
   autoUpdater.on('update-available', (info) => {
-    updateInfo = { status:'downloading', version:info.version, percent:0, checked:Date.now() };
-    if (manualCheck) {
-      installAfterDownload = true;
-      dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${info.version}을 받고 있어요.`,
-        detail:'다 받으면 저절로 설치하고 다시 켜져요. 1~2분쯤 걸려요.' });
-    }
+    updateInfo = { status:'available', version:info.version, notes:releaseSummary(info.releaseNotes), checked:Date.now() };
+    const manual = manualCheck;
     manualCheck = false;
+    askToInstall(manual);
   });
   autoUpdater.on('download-progress', (progress) => {
     if (updateInfo.status === 'downloading') updateInfo.percent = Math.floor(progress.percent ?? 0);
@@ -1274,48 +1274,99 @@ function setupAutoUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     updateInfo = { status:'ready', version:info.version, checked:Date.now() };
     log.info(`update downloaded ${info.version}`);
-    if (settings.updateNotified !== info.version) {
-      updateSettings({updateNotified:info.version});
-      if (!quietActive()) showPanel('bubble',`새 버전 ${info.version}을 받아 두었어요 · 다음에 켤 때 바뀌어요`);
-    }
-    if (installAfterDownload) { installAfterDownload = false; applyUpdateNow(); return; }
-    installWhenIdle();
+    applyUpdateNow();
   });
   autoUpdater.on('error', (error) => {
+    const wasDownloading = updateInfo.status === 'downloading';
     updateInfo = { status:'error', error:error?.message ?? String(error) };
     log.warn('auto update failed:', updateInfo.error);
-    if (manualCheck || installAfterDownload) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 로고 오른쪽 클릭 → 업데이트 확인을 다시 눌러 주세요.' });
+    if (manualCheck || wasDownloading) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 로고 오른쪽 클릭 → 업데이트 확인을 다시 눌러 주세요.' });
     manualCheck = false;
-    installAfterDownload = false;
   });
+}
+
+// GitHub 릴리스 설명(HTML)에서 앞쪽 몇 줄만 글자로 뽑아 '설치할까요?' 창에 보여 줍니다.
+function releaseSummary(notes) {
+  const text = Array.isArray(notes) ? notes.map((entry) => entry.note ?? '').join('\n') : String(notes ?? '');
+  const lines = text.replace(/<\/(li|p|h\d)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .split('\n').map((line) => line.replace(/^[-*#\s]+/, '').replace(/\*\*/g, '').trim()).filter(Boolean);
+  return lines.filter((line) => !/^참쌤스쿨 수업서랍 \d/.test(line)).slice(0, 7).join('\n• ');
+}
+
+let askOpen = false;
+function updateBusy() {
+  return Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed()) || quietActive() || Boolean(mode && mode !== 'bubble');
+}
+async function askToInstall(manual = false) {
+  if (askOpen || updateInfo.status !== 'available') return;
+  const today = models.koreaDate();
+  if (!manual && settings.updateLater?.version === updateInfo.version && settings.updateLater?.date === today) return;
+  if (!manual && updateBusy()) return; // 30분마다 다시 봅니다.
+  askOpen = true;
+  const { response } = await dialog.showMessageBox({
+    type:'info', title, buttons:['설치', '나중에'], defaultId:0, cancelId:1, noLink:true,
+    message:`새 버전 ${updateInfo.version}이 있어요. 설치할까요?`,
+    detail:`${updateInfo.notes ? `• ${updateInfo.notes}\n\n` : ''}설치를 누르면 1~2분 동안 받은 뒤 수업서랍이 저절로 다시 켜져요. (지금 버전 ${app.getVersion()})`
+  });
+  askOpen = false;
+  if (response !== 0) { updateSettings({updateLater:{version:updateInfo.version, date:today}}); return; }
+  updateInfo = { ...updateInfo, status:'downloading', percent:0 };
+  try { await autoUpdater.downloadUpdate(); } catch (error) { log.warn('download failed:', error.message); }
 }
 
 function applyUpdateNow() {
   if (!autoUpdater || updateInfo.status !== 'ready') return;
   quitting = true;
+  updateSettings({updatedFrom:app.getVersion()});
   flushSettings();
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
 }
 
-// 받아 둔 새 버전은 쓰는 사람이 없을 때 적용합니다: 영상·노래·메뉴 창이 닫혀 있고, 수업 시간(8시~17시)이 아닐 때.
+// '나중에'를 누르지 않았는데 영상을 보는 중이라 못 물었던 경우, 끝난 뒤에 묻습니다.
 function installWhenIdle() {
-  if (updateInfo.status !== 'ready') return;
-  const hour = Number(new Intl.DateTimeFormat('en-US', { hour:'numeric', hourCycle:'h23', timeZone:'Asia/Seoul' }).format(new Date()));
-  const busy = mode || Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed()) || (shareWindow && !shareWindow.isDestroyed()) || (welcome && !welcome.isDestroyed());
-  if (!busy && (hour < 8 || hour >= 17)) { log.info('installing update while idle'); applyUpdateNow(); }
+  if (updateInfo.status === 'available') askToInstall(false);
 }
+
+// ── 업데이트 내역 창: 새 버전으로 처음 켜졌을 때 한 번 ─────────────
+let whatsNewWindow = null;
+function releaseNotesLines() {
+  try {
+    const text = fs.readFileSync(path.join(__dirname, 'RELEASE-NOTES.md'), 'utf8');
+    return text.split(/\r?\n/).map((line) => {
+      if (/^##\s+/.test(line)) return { type:'title', text:line.replace(/^##\s+/, '') };
+      if (/^###\s+/.test(line)) return { type:'h', text:line.replace(/^###\s+/, '') };
+      if (/^\s*[-*]\s+/.test(line)) return { type:'li', text:line.replace(/^\s*[-*]\s+/, '') };
+      return line.trim() ? { type:'p', text:line.trim() } : null;
+    }).filter(Boolean).slice(0, 80);
+  } catch { return [{ type:'p', text:'이번 버전에서 바뀐 점을 불러오지 못했어요.' }]; }
+}
+function showWhatsNew() {
+  if (whatsNewWindow && !whatsNewWindow.isDestroyed()) { whatsNewWindow.focus(); return; }
+  whatsNewWindow = new BrowserWindow({
+    title:`${title} ${app.getVersion()} 업데이트 내역`, icon:logoIcon(theme()), width:520, height:600, minimizable:false, maximizable:false,
+    fullscreenable:false, show:false, autoHideMenuBar:true, backgroundColor:theme() === 'dark' ? '#161c1a' : '#ffffff',
+    webPreferences:webWindowOptions(path.join(__dirname,'whatsnew-preload.cjs'))
+  });
+  localWindow(whatsNewWindow);
+  const current = whatsNewWindow;
+  current.once('ready-to-show', () => current.show());
+  current.on('closed', () => { if (whatsNewWindow === current) whatsNewWindow = null; });
+  loadPage(current, 'whatsnew.html');
+}
+ipcMain.handle('whatsnew:notes', (event) => whatsNewWindow && event.sender === whatsNewWindow.webContents
+  ? { version:app.getVersion(), from:settings.updatedFrom ?? '', theme:theme(), lines:releaseNotesLines() } : null);
+ipcMain.on('whatsnew:close', (event) => { if (whatsNewWindow && event.sender === whatsNewWindow.webContents) whatsNewWindow.close(); });
 
 // 개선 7번: 새 버전 알림. package.json의 chamssaem.updateUrl이 비어 있으면 자동 확인을 하지 않습니다.
 async function runUpdateCheck(manual = false) {
   if (autoUpdater) {
-    if (updateInfo.status === 'ready') { if (manual) applyUpdateNow(); else installWhenIdle(); return; }
+    if (updateInfo.status === 'ready') { applyUpdateNow(); return; }
     if (updateInfo.status === 'downloading') {
-      if (manual) {
-        installAfterDownload = true;
-        dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
-      }
+      if (manual) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
       return;
     }
+    if (updateInfo.status === 'available') { askToInstall(manual); return; }
     manualCheck = manual;
     try { await autoUpdater.checkForUpdates(); } catch (error) { log.warn('update check failed:', error.message); }
     return;
@@ -1622,11 +1673,11 @@ function startApp() {
     showPanel('menu');
   });
   app.whenReady().then(async () => {
-    const [catalog,dates,feeds,tools,songs,recommendations] = await Promise.all([
+    const [catalog,dates,feeds,tools,songs,recommendations,blogCategories] = await Promise.all([
       import('./web/catalog.js'), import('./web/recommend.js'), import('./web/feed-cards.js'),
-      import('./web/tool-cards.js'), import('./web/song-cards.js'), import('./web/date-recommendations.js')
+      import('./web/tool-cards.js'), import('./web/song-cards.js'), import('./web/date-recommendations.js'), import('./web/blog-categories.js')
     ]);
-    models = { ...catalog, ...dates, ...feeds, ...tools, ...songs, ...recommendations };
+    models = { ...catalog, ...dates, ...feeds, ...tools, ...songs, ...recommendations, ...blogCategories };
     electronSession.defaultSession.setSpellCheckerEnabled(false);
     electronSession.defaultSession.setSpellCheckerLanguages([]);
     settingsPath = path.join(app.getPath('userData'),'settings.json');
@@ -1660,6 +1711,11 @@ function startApp() {
       settings.morningSong = { enabled:Boolean(settings.morningSong?.enabled), time:520 };
     }
     configureStartup();
+    // 새 버전으로 처음 켜졌으면 '업데이트 내역' 창을 한 번 띄웁니다(처음 설치한 사람에게는 띄우지 않음).
+    const previousVersion = settings.lastVersion;
+    const freshUpdate = previousVersion !== app.getVersion() && (previousVersion ? isNewer(app.getVersion(), previousVersion) : settings.onboarded);
+    if (previousVersion !== app.getVersion()) updateSettings({lastVersion:app.getVersion()});
+    if (freshUpdate) setTimeout(showWhatsNew, 2500 + loginDelay);
     site = await startServer(0, {
       cachePath:path.join(app.getPath('userData'),'blog-and-channel.json'),
       fetcher:(url,options) => net.fetch(url,options),

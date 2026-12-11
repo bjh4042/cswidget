@@ -1,4 +1,5 @@
 import { analyzeTitle, categorySeries, hashtagsIn, sameContent } from './title-analysis.js';
+import { categoryInfo, OTHER } from './blog-categories.js';
 const blogUrl = 'https://chamssaem.com/';
 const day = 86400000;
 const noClass = /모집|신청|구매|서평단|이벤트|출간|안내사항|마감|워크숍|연수|중등|유치원|곰곰놀이터|iPad|아이패드|태블릿|리뷰|활동 영상/i;
@@ -47,9 +48,10 @@ function classify(record) {
 }
 
 // 제목·올린 날짜 분석 결과를 카드에 붙입니다. 원래 제목은 originalTitle로 남겨 검색에 씁니다.
-function tidyFields(record, category = '') {
+function tidyFields(record, category = '', forced = null) {
   const info = analyzeTitle(record.title, record.published);
-  const series = info.series || categorySeries(category);
+  // 블로그 글은 블로그 분류 이름을 말머리로 씁니다(forced). 영상은 제목의 말머리.
+  const series = forced ?? (info.series || categorySeries(category));
   const variant = info.variant === 'Inst.' ? ' · 반주' : '';
   return {
     info, series, title:`${series ? `[${series}] ` : ''}${info.clean}${variant}`, originalTitle:record.title,
@@ -74,11 +76,25 @@ function withMonths(classified, fields) {
   return out;
 }
 
+// 블로그 분류를 반영합니다: 소식·웹툰·굿즈는 추천에서 빼고, 분류의 교과·학년을 빈 칸에 채웁니다.
+function withBlogCategory(classified, cat, fields) {
+  const out = { ...classified, blogCategory:cat.top, blogName:cat.name };
+  if (cat.kind === 'news') out.category = '채널 소식';
+  else if (out.category === '채널 소식' && !fields.notice && cat.top !== OTHER && !['유치원', '중등'].includes(cat.note)) {
+    out.category = out.date || out.lunar || out.months ? '계기교육' : '교과교육';
+  }
+  if (cat.subject && (!out.subject || out.subject === '통합')) out.subject = cat.subject;
+  if (cat.grades.length && !out.grades?.length) out.grades = cat.grades;
+  if (cat.note && !out.audience) out.audience = cat.note;
+  return out;
+}
+
 function blogCard(post) {
-  const fields = tidyFields(post, post.categories?.[0]);
+  const cat = categoryInfo(post.categories);
+  const fields = tidyFields(post, post.categories?.[0], cat.name);
   const { info, ...shown } = fields;
   return {
-    ...withMonths(classify(post), fields), ...shown, id:`blog-${post.id}`, description:post.description || '',
+    ...withBlogCategory(withMonths(classify(post), fields), cat, fields), ...shown, id:`blog-${post.id}`, description:post.description || '',
     source:new URL(post.id, blogUrl).href, published:post.published, origin:'블로그', thumbnail:post.thumbnail, requirements:post.requirements,
     video:post.videos?.[0], moreVideos:post.videos?.slice(1), clean:info.clean
   };
@@ -113,11 +129,21 @@ export function buildFeedCards(state, curated, today) {
     for (let index = low; index < byDate.length && byDate[index].published <= time + 12 * day; index++) out.push(byDate[index]);
     return out;
   };
+  const postByVideo = new Map();
+  for (const post of blog) for (const id of [post.video, ...(post.moreVideos ?? [])]) if (id && !postByVideo.has(id)) postByVideo.set(id, post);
+  // 블로그 글과 짝인 영상은 그 글의 블로그 분류를 말머리로 씁니다.
+  const adopt = (card, post) => {
+    card.blogCategory = post.blogCategory;
+    card.blogName = post.blogName;
+    card.title = `[${post.blogName}] ${card.clean}${card.variant === 'Inst.' ? ' · 반주' : ''}`;
+    card.series = post.blogName;
+  };
   for (const card of youtube) {
-    if (linked.has(card.video)) { card.paired = true; continue; }
+    if (linked.has(card.video)) { card.paired = true; adopt(card, postByVideo.get(card.video)); continue; }
     const post = card.published ? near(card.published).find((entry) => sameContent(card, entry)) : null;
     if (!post) continue;
     card.paired = true;
+    adopt(card, post);
     card.source = post.source;
     if (!post.video) post.video = card.video;
     else if (post.video !== card.video) post.moreVideos = [...(post.moreVideos ?? []), card.video];

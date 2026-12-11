@@ -12,6 +12,7 @@ const publicFiles = new Map([
   ['/catalog.js', ['catalog.js', 'text/javascript; charset=utf-8']],
   ['/feed-cards.js', ['feed-cards.js', 'text/javascript; charset=utf-8']],
   ['/title-analysis.js', ['title-analysis.js', 'text/javascript; charset=utf-8']],
+  ['/blog-categories.js', ['blog-categories.js', 'text/javascript; charset=utf-8']],
   ['/recommend.js', ['recommend.js', 'text/javascript; charset=utf-8']],
   ['/assets/logo.png', ['assets/logo.png', 'image/png']],
   ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', 'font/woff2']]

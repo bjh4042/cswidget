@@ -186,3 +186,25 @@ test('해시태그로 시기를 알아봄: 제목에 없고 해시태그에만 #
   const picks = dateRecommendations([{ ...card, category:'계기교육', grades:[] }], '2026-10-07');
   assert.match(picks[0]?.timing ?? '', /한글날/);
 });
+
+test('블로그 분류대로: 짧은 이름, 아래 분류의 학년, 소식은 추천 제외, 분류 없으면 기타', async () => {
+  const { categoryInfo, categoryOrder } = await import('../web/blog-categories.js');
+  const { buildFeedCards } = await import('../web/feed-cards.js');
+  assert.equal(categoryInfo('참쌤스쿨 이게뭘과학 (과학)').name, '이게뭘과학');
+  assert.deepEqual(categoryInfo('참쌤스쿨&아침나라 음악 수업 자료/3, 4학년').grades, [3, 4]);
+  assert.equal(categoryInfo('참쌤스쿨 에듀박스/수업자료 나눔').name, '에듀박스');
+  assert.equal(categoryInfo('수업자료 나눔').top, '에듀박스');
+  assert.equal(categoryInfo('').name, '기타');
+  assert.equal(categoryOrder.at(-1), '기타');
+  const at = Date.parse('2026-12-01T03:00:00Z');
+  const cards = buildFeedCards({ blog:{ records:[
+    { id:'1', title:'[12월 도·시·락] 시기별 교육 자료 모음', published:at, categories:['참쌤스쿨 교육 자료/참쌤스쿨 수업 자료'] },
+    { id:'2', title:'참쌤스쿨 13기 활동 후기', published:at, categories:['참쌤스쿨 이야기/참쌤스쿨 소식'] },
+    { id:'3', title:'겨울 관찰 활동지', published:at, categories:[] }
+  ] }, youtube:{ records:[] } }, [], '2026-12-05');
+  assert.equal(cards.blog[0].title, '[수업 자료] 시기별 교육 자료 모음');
+  assert.deepEqual(cards.blog[0].months, [12]);
+  assert.equal(cards.blog[1].category, '채널 소식');
+  assert.equal(cards.blog[2].blogCategory, '기타');
+  assert.ok(!cards.recommendations.some((item) => item.id === 'blog-2'));
+});

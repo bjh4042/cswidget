@@ -8,6 +8,7 @@ const query = el('search');
 const grade = el('grade');
 const purpose = el('purpose');
 const source = el('source-filter');
+const categoryFilter = el('category-filter');
 const lessonDate = el('lesson-date');
 const number = new Intl.NumberFormat('ko-KR');
 const date = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'numeric',day:'numeric'});
@@ -335,6 +336,7 @@ function renderList() {
     return (!activeTag || item.hashtags?.includes(activeTag))
       && (!gradeNumber || !item.grades?.length || item.grades.length >= 6 || item.grades.includes(gradeNumber))
       && (view.group !== 'tools' || !purpose.value || purpose.value === item.category)
+      && (view.group !== 'blog' || !categoryFilter.value || item.blogCategory === categoryFilter.value)
       && (!['all','date'].includes(view.group) || !source.value || item.sources?.includes(source.value))
       && words.every((word) => searchText.includes(word));
   }).sort((a,b) => b.score-a.score);
@@ -562,6 +564,20 @@ function applyView(next) {
   for (const button of sectionButtons) button.setAttribute('aria-pressed',String(button.dataset.section === section));
   for (const tab of tabs) tab.hidden = tab.dataset.in !== section;
   purpose.hidden = !listing || view.group !== 'tools';
+  // 블로그 분류대로 고르기(블로그 순서, 분류 없는 글은 '기타')
+  categoryFilter.hidden = !listing || view.group !== 'blog';
+  if (listing && view.group === 'blog' && view.categoryOrder?.length) {
+    const counts = new Map();
+    for (const item of view.items) counts.set(item.blogCategory, (counts.get(item.blogCategory) ?? 0) + 1);
+    const signature = view.categoryOrder.map((name) => `${name}:${counts.get(name) ?? 0}`).join('|');
+    if (categoryFilter.dataset.signature !== signature) {
+      const keep = categoryFilter.value;
+      categoryFilter.replaceChildren(new Option('모든 분류',''), ...view.categoryOrder.filter((name) => counts.get(name))
+        .map((name) => new Option(`${name} (${counts.get(name)})`, name)));
+      categoryFilter.value = keep;
+      categoryFilter.dataset.signature = signature;
+    }
+  }
   source.hidden = !listing || !['all','date'].includes(view.group);
   el('date-row').hidden = !listing || view.group !== 'date';
   if (view.lessonDate && lessonDate.value !== view.lessonDate) lessonDate.value = view.lessonDate;
@@ -620,6 +636,7 @@ function applyView(next) {
     grade.value = view.myGrade ? `${view.myGrade}학년` : '';
     purpose.value = '';
     source.value = '';
+    categoryFilter.value = '';
     list.scrollTop = 0;
     expandedIds.clear();
   }
@@ -675,7 +692,7 @@ for (const button of sectionButtons) {
     if (sectionOf(view?.group) !== section) window.lessonPanel.command('browse',sections[section][0]);
   });
 }
-for (const control of [query,grade,purpose,source]) {
+for (const control of [query,grade,purpose,source,categoryFilter]) {
   control.addEventListener(control === query ? 'input' : 'change',() => { limit = 48; renderList(); list.scrollTop = 0; });
 }
 for (const chip of document.querySelectorAll('[data-shift]')) {
