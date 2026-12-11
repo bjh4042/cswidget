@@ -1,0 +1,49 @@
+# 매일 새벽 3시(한국 시간) 참쌤스쿨 블로그 전체 글과 공식 유튜브 전체 영상을 새로 모아
+# feed 가지에 feed.json으로 올립니다. 설치된 수업서랍은 하루에 한 번 이 파일을 받아 목록을 고칩니다.
+name: feed
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: feed
+  cancel-in-progress: false
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 지난번에 알아 둔 영상 날짜 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: .crawl-cache
+          key: crawl-${{ github.run_id }}
+          restore-keys: crawl-
+      - name: 블로그 전체 글·유튜브 전체 영상 모으기
+        run: node scripts/crawl-all.cjs
+        timeout-minutes: 45
+      - name: 알아 둔 영상 날짜 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .crawl-cache
+          key: crawl-${{ github.run_id }}
+      - name: feed 가지에 올리기(둘 다 잘 모았을 때만)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ok="$(node -p "const c=require('./feed-seed.json').crawled||{}; (typeof c.blog==='number' && c.blog>500 && typeof c.youtube==='number' && c.youtube>300) ? 'yes' : 'no'")"
+          node -p "JSON.stringify(require('./feed-seed.json').crawled)"
+          if [ "$ok" != "yes" ]; then echo "모으기가 덜 되어 이번에는 올리지 않아요."; exit 0; fi
+          mkdir publish && cp feed-seed.json publish/feed.json && cd publish
+          git init -q && git checkout -q -b feed
+          git add feed.json
+          git -c user.name="github-actions" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "feed $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" feed

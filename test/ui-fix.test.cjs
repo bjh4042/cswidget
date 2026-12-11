@@ -208,3 +208,16 @@ test('블로그 분류대로: 짧은 이름, 아래 분류의 학년, 소식은 
   assert.equal(cards.blog[2].blogCategory, '기타');
   assert.ok(!cards.recommendations.some((item) => item.id === 'blog-2'));
 });
+
+test('매일 목록: 새 글은 더하고, 분류는 고치고, 이 PC의 정확한 날짜는 지킴', () => {
+  const { mergeRemote } = require('../feeds.cjs');
+  const mine = [{ id:'10', title:'겨울 활동', published:Date.parse('2026-12-01T03:00:00Z'), categories:['참쌤스쿨 수업 자료'] }];
+  const remote = [
+    { id:'10', title:'겨울 활동', published:Date.parse('2026-12-01T00:00:00Z'), categories:['참쌤스쿨 교육 자료/참쌤스쿨 수업 자료'] },
+    { id:'11', title:'새 글', published:Date.parse('2026-12-10T00:00:00Z'), categories:[] }
+  ];
+  const merged = mergeRemote(mine, remote);
+  assert.equal(merged[0].id, '11');
+  assert.deepEqual(merged[1].categories, ['참쌤스쿨 교육 자료/참쌤스쿨 수업 자료']);
+  assert.equal(merged[1].published, Date.parse('2026-12-01T03:00:00Z'));
+});

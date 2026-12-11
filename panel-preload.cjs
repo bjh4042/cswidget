@@ -5,6 +5,6 @@ contextBridge.exposeInMainWorld('lessonPanel', {
     ipcRenderer.on('panel:view', (_event, view) => handler(view));
   },
   command(action, id) {
-    if (['ready','close','expand','browse','back','open','refresh','read','timer','date','favorite','next-pick','snooze','share','search','usage','size','basket','unbasket','upcoming','settings'].includes(action)) ipcRenderer.send('panel:command', action, id);
+    if (['ready','close','expand','browse','back','open','refresh','read','timer','date','favorite','next-pick','snooze','share','search','usage','size','basket','unbasket','upcoming','settings','shareBasket','tour'].includes(action)) ipcRenderer.send('panel:command', action, id);
   }
 });

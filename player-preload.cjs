@@ -9,6 +9,15 @@ contextBridge.exposeInMainWorld('lessonPlayback', {
     ipcRenderer.removeAllListeners('player:present');
     ipcRenderer.on('player:present', (_event, on, qr) => handler(on === true, typeof qr === 'string' && qr.startsWith('data:image/svg+xml;base64,') ? qr : ''));
   },
+  // 2·3·6번: 영상 아래 '이어서' 줄(수업 순서 다음, 다음 편, 같은 그림책)
+  follow(token, handler) {
+    if (typeof token !== 'string' || token.length > 100) return;
+    ipcRenderer.removeAllListeners('player:follow');
+    ipcRenderer.on('player:follow', (_event, replyToken, list) => {
+      if (replyToken === token && Array.isArray(list)) handler(list.slice(0, 8));
+    });
+    ipcRenderer.send('player:follow', token);
+  },
   related(token, handler) {
     ipcRenderer.removeAllListeners('player:related');
     ipcRenderer.on('player:related', (_event, replyToken, list) => { if (replyToken === token) handler(Array.isArray(list) ? list : []); });

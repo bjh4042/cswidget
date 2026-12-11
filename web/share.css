@@ -18,3 +18,10 @@ button:hover { background: #eff5ef; }
 .primary:hover { background: #154a39; }
 .note { margin: 0; min-height: 1.2em; font-size: 13px; color: #1a5944; }
 :focus-visible { outline: 3px solid #1a5944; outline-offset: 2px; }
+
+/* 7번: QR 모아 보기 */
+.many { display: grid; grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr)); gap: 18px; width: 100%; margin: 10px 0 14px; }
+.many figure { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 12px; border: 1px solid #e2e8e4; border-radius: 14px; }
+.many img { width: min(100%, 34vh); height: auto; }
+.many figcaption { font-size: 15px; font-weight: 700; text-align: center; line-height: 1.4; }
+.many-mode main { max-width: none; }

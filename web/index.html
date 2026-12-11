@@ -56,9 +56,11 @@
     <div class="player-wrap"><div id="player-area" class="player-area"></div><div id="big-timer" class="big-timer" hidden aria-live="off"></div>
       <!-- 6번: 수업 화면일 때 모서리에 학생용 QR과 활동 타이머 -->
       <aside id="present-qr" class="present-qr" hidden><img alt="이 자료를 학생 기기에서 여는 QR 코드"><span>휴대폰·태블릿으로 찍으면 열려요</span></aside>
+      <button type="button" id="present-next" class="present-next" hidden></button>
       <div id="present-timer" class="present-timer" hidden><span>활동 타이머</span><button type="button" data-minutes="3">3분</button><button type="button" data-minutes="5">5분</button><button type="button" data-minutes="10">10분</button><button type="button" data-minutes="0">끄기</button></div></div>
     <div class="watch-foot"><p id="player-status" aria-live="polite"></p><a id="watch-source" href="#" target="_blank" rel="noopener">수업 자료 출처 ↗</a></div>
     <!-- 시안 ③: 블로그 글 속 영상이면 그 글의 첨부파일·자료 링크 -->
+    <section id="follow" class="follow" hidden aria-label="이어서 볼 자료"><h3>이어서</h3><div id="follow-list" class="follow-list"></div></section>
     <section id="materials" class="materials" hidden aria-labelledby="materials-title">
       <div class="materials-say"><span class="m-avatar" aria-hidden="true"><img src="/assets/logo.png" alt=""></span><p>이 영상에 쓰는 자료도 있어요. 아래에서 바로 받으세요!</p></div>
       <div class="materials-head"><h3 id="materials-title">이 글의 자료</h3><span class="materials-actions"><button type="button" id="materials-all" class="tool" hidden>모두 받기</button><a id="materials-post" href="#" target="_blank" rel="noopener">블로그 글에서 전체 보기 ↗</a></span></div>

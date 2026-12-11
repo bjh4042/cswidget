@@ -27,8 +27,8 @@ const policy = [
   "frame-ancestors 'none'"
 ].join('; ');
 
-async function startServer(port = 0, { cachePath, fetcher, log, onChange, firstDelay = 0 } = {}) {
-  const feeds = await createFeeds({ cachePath, fetcher, log, onChange, firstDelay, seedPath: path.join(__dirname, 'feed-seed.json') });
+async function startServer(port = 0, { cachePath, fetcher, log, onChange, firstDelay = 0, remoteUrl = '' } = {}) {
+  const feeds = await createFeeds({ cachePath, fetcher, log, onChange, firstDelay, remoteUrl, seedPath: path.join(__dirname, 'feed-seed.json') });
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (request, response) => {
       if (request.headers.host !== `127.0.0.1:${server.address().port}`) {

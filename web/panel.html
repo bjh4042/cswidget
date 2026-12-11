@@ -47,9 +47,12 @@
       </div>
     </div>
     <!-- 1번: 메뉴는 오늘 추천 카드 + 알림 줄 + 큰 탭 셋 + 검색창 -->
+    <!-- 10번: 처음 둘러보기(세 단계) -->
+    <div id="tour" class="tour" hidden><p id="tour-text"></p><div class="tour-actions"><span id="tour-step"></span><button type="button" id="tour-skip" class="ghost">그만 보기</button><button type="button" id="tour-next" class="primary">다음</button></div></div>
     <div id="info-lines" class="info-lines">
       <button type="button" id="basket-line" class="info-line basket-line" hidden></button>
       <button type="button" id="upcoming-line" class="info-line" hidden></button>
+      <button type="button" id="newterm-line" class="info-line newterm-line" hidden></button>
     </div>
     <nav id="quick" aria-label="간편 메뉴" hidden>
       <div class="big-tabs">
@@ -97,6 +100,8 @@
         <select id="purpose" aria-label="앱 활용 상황" hidden><option value="">모든 활용</option><option>교과 교육</option><option>계기 교육</option><option>아침활동</option><option>교실놀이</option><option>기타</option></select>
         <select id="source-filter" aria-label="자료 출처" hidden><option value="">모든 출처</option><option value="blog">블로그</option><option value="youtube">유튜브</option><option value="tools">참코딩</option><option value="songs">차곡차곡</option></select>
       </div>
+      <div id="category-cards" class="category-cards" aria-label="블로그 분류 둘러보기" hidden></div>
+      <button type="button" id="basket-qr" class="quiet basket-qr" hidden>오늘 바구니 QR 모아 보기</button>
       <div id="tag-chips" class="tag-chips" aria-label="이 무렵 많이 쓰인 해시태그" hidden></div>
       <div id="song-timer" class="timer-row" hidden>
         <label for="timer-minutes">재생 타이머 (화면에 크게 표시)</label>

@@ -469,11 +469,48 @@ function showDesktopVideo(item) {
   el('share-watch').hidden = !controls;
   el('present-watch').hidden = !controls || Boolean(item.music);
   openVideo(item);
-  if (!item.music) showMaterials(item);
+  if (!item.music) { showMaterials(item); showFollow(item); }
 }
 
 // 시안 ③: 영상 아래 '이 글의 자료'
 const fileColors = { hwp:'hwp', hwpx:'hwp', pdf:'pdf', ppt:'ppt', pptx:'ppt', doc:'doc', docx:'doc', xls:'xls', xlsx:'xls', zip:'zip' };
+// 2·3·6번: '이어서' 줄 — 수업 순서 다음 · 다음 편 · 같은 그림책. 수업 화면에서는 '다음 ›' 단추로.
+function showFollow(item) {
+  const section = el('follow');
+  section.hidden = true;
+  el('present-next').hidden = true;
+  if (!item.token || !window.lessonPlayback?.follow) return;
+  window.lessonPlayback.follow(item.token, (list) => {
+    if (!list.length) return;
+    el('follow-list').replaceChildren(...list.map((entry) => {
+      const card = node('button', 'follow-card');
+      card.type = 'button';
+      const cover = node('span', `related-cover kind-${entry.kind}`);
+      if (entry.thumbnail) {
+        const image = node('img');
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.src = entry.thumbnail;
+        image.addEventListener('error', () => image.remove(), { once:true });
+        cover.append(image);
+      }
+      card.append(cover, node('span', 'follow-text'));
+      card.lastChild.append(node('small', '', entry.label), node('strong', '', entry.title));
+      card.addEventListener('click', () => window.lessonPlayback.open(entry.id));
+      return card;
+    }));
+    section.hidden = false;
+    const first = list[0];
+    if (/^수업 순서|^다음 편/.test(first.label)) {
+      const next = el('present-next');
+      next.textContent = `다음 › ${first.title}`;
+      next.onclick = () => window.lessonPlayback.open(first.id);
+      next.hidden = !document.documentElement.classList.contains('presenting');
+      next.dataset.ready = '1';
+    } else delete el('present-next').dataset.ready;
+  });
+}
+
 function showMaterials(item) {
   const section = el('materials');
   section.hidden = true;
@@ -588,6 +625,7 @@ window.lessonPlayback?.present?.((on, qr) => {
   el('present-qr').hidden = !on || !qr;
   if (qr) el('present-qr').querySelector('img').src = qr;
   el('present-timer').hidden = !on;
+  el('present-next').hidden = !on || !el('present-next').dataset.ready;
   if (!on) { clearInterval(activityTimer); activityTimer = null; if (el('big-timer').dataset.activity) { el('big-timer').hidden = true; delete el('big-timer').dataset.activity; } }
 });
 el('big-timer').addEventListener('click', () => el('big-timer').classList.toggle('small'));

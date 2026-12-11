@@ -39,7 +39,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   quietStart:540, quietEnd:870, hideBadgeInQuiet:false, myGrade:0, seen:{}, history:[], favorites:[], trustedHosts:[],
   fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
-  region:null, snowEffect:true, acrylic:true, basket:[], snoozedUntil:'', lastBubble:'' };
+  region:null, snowEffect:true, acrylic:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0 };
 let panelReady = false;
 let badgeReady = false;
 let mode = '';
@@ -177,6 +177,26 @@ function basketToday(today) {
   return settings.basket.filter((entry) => entry.date === today);
 }
 
+// ── 4번 새 학기 준비 묶음 ─────────────────────────────────
+const newTermWords = /학급\s*세우기|첫\s*만남|첫날|새\s*학기|새학기|신학기|자기\s*소개|학급\s*규칙|학급\s*운영|교실\s*환경|환경\s*구성|이름표|명렬표|시간표|학급\s*목표|1인\s*1역|개학|학년\s*마무리|학급\s*마무리|종업|수료/;
+function newTermSeason(date) {
+  const md = date.slice(5);
+  if (md >= '02-10' && md <= '03-15') return '새 학기 준비';
+  if (md >= '08-05' && md <= '09-10') return '2학기 준비';
+  if (md >= '12-10' || md <= '01-05') return '학년 마무리';
+  return '';
+}
+function newTermItems(all, date) {
+  const season = newTermSeason(date);
+  if (!season) return [];
+  const wanted = season === '학년 마무리' ? /학년\s*마무리|학급\s*마무리|종업|수료|롤링\s*페이퍼|학년말|한 해|1년/ : newTermWords;
+  const seen = new Set();
+  return all.filter((item) => item.category !== '채널 소식' && (wanted.test(`${item.originalTitle ?? item.title} ${item.topic ?? ''}`) || (season !== '학년 마무리' && item.blogName === '교실 환경 자료')))
+    .filter((item) => { const key = (item.clean ?? item.title).replace(/\s+/g, ''); if (seen.has(key)) return false; seen.add(key); return true; })
+    .sort((a, b) => (b.published ?? 0) - (a.published ?? 0)).slice(0, 60)
+    .map((item) => ({ ...item, timing:season }));
+}
+
 // ── 10번 다음 기념일 한 줄 ─────────────────────────────────
 // 오늘부터 30일 안의 가장 가까운 기념일과, 그날 쓸 자료 개수
 function nextOccasion(today, all) {
@@ -239,8 +259,10 @@ function todayView() {
     songs:songCards,
     recent:settings.history.map(({item,position,opened}) => ({...item,resume:position,opened})),
     favorites:settings.favorites.map(({item,key}) => ({...item,resume:settings.history.find((entry) => entry.key === key)?.position ?? 0})),
+    // 4번: 새 학기 준비 묶음(2월 중순~3월 중순, 8월 초~9월 초에 메뉴 한 줄로)
+    newterm:newTermItems(all, date),
     // 7번: 수업 바구니 — 수업 날짜순, 날짜를 이름표로
-    basket:[...settings.basket].sort((a,b) => a.date.localeCompare(b.date) || b.added - a.added)
+    basket:[...settings.basket].sort((a,b) => a.date.localeCompare(b.date) || a.added - b.added)
       .map(({item,date:day,key}) => ({...item,basketKey:key,basketDate:day,timing:basketLabel(day,date)}))
   };
   const favoriteKeys = new Set(settings.favorites.map(({key}) => key));
@@ -439,7 +461,9 @@ function drawPanel() {
     greeting:greeting(), weather:weatherView(), snow:snowActive(), acrylic:panelAcrylic,
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
-    categoryOrder:mode === 'list' && group === 'blog' ? models.categoryOrder : []
+    categoryOrder:mode === 'list' && group === 'blog' ? models.categoryOrder : [],
+    newTerm:view.groups.newterm.length ? { label:newTermSeason(view.date), count:view.groups.newterm.length } : null,
+    tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1
   });
   focusRequest = null;
   searchRequest = null;
@@ -586,6 +610,11 @@ function openVideo(item, resume, minutes) {
     token,resume:String(resume),minutes:String(minutes),screens:String(screen.getAllDisplays().length)}).toString();
   if (slot.win && !slot.win.isDestroyed()) {
     slot.win.loadURL(url.href).catch((error) => log.warn('player load failed', error.message));
+    // 수업 화면(전체 화면)에서 '다음'으로 넘어가면 새 자료의 QR로 바꿔 수업 화면을 이어 갑니다.
+    if (slot.win.isFullScreen()) {
+      const win = slot.win;
+      setTimeout(() => { if (!win.isDestroyed() && win.isFullScreen()) win.webContents.send('player:present', true, qrImage(shareUrl(item))); }, 900);
+    }
     if (slot.win.isMinimized()) slot.win.restore();
     slot.win.show();
     slot.win.focus();
@@ -685,6 +714,25 @@ function openShare(itemTitle, url) {
   localWindow(shareWindow);
   const current = shareWindow;
   current.webContents.once('did-finish-load', () => { current.webContents.send('share:show', data); current.show(); });
+  current.on('closed', () => { if (shareWindow === current) shareWindow = null; });
+  current.loadFile(asset('share.html')).catch((error) => log.error('share window failed', error.message));
+}
+
+function openShareMany(heading, items) {
+  const data = { title:heading, url:'', many:items.map((item) => {
+    const url = shareUrl(item);
+    return { title:item.title, url, qr:qrImage(url) };
+  }) };
+  if (shareWindow && !shareWindow.isDestroyed()) { shareWindow.close(); shareWindow = null; }
+  const display = screen.getDisplayMatching(badge.getBounds());
+  shareWindow = new BrowserWindow({
+    title:`${title} · QR 모아 보기`, icon:logoIcon(theme()), width:Math.min(1100, display.workArea.width - 80), height:Math.min(760, display.workArea.height - 40),
+    minWidth:480, minHeight:440, show:false, autoHideMenuBar:true, backgroundColor:'#ffffff', alwaysOnTop:true,
+    webPreferences:webWindowOptions(path.join(__dirname,'share-preload.cjs'))
+  });
+  localWindow(shareWindow);
+  const current = shareWindow;
+  current.webContents.once('did-finish-load', () => { current.webContents.send('share:show', data); current.center(); current.show(); });
   current.on('closed', () => { if (shareWindow === current) shareWindow = null; });
   current.loadFile(asset('share.html')).catch((error) => log.error('share window failed', error.message));
 }
@@ -852,6 +900,68 @@ ipcMain.on('player:window', (event, action) => {
   }
 });
 
+// 2·3·6번: 영상 아래 '이어서' 줄 — 수업 바구니 다음 순서, 연재의 다음 편, 같은 그림책 자료
+const bookPattern = /[『《]([^』》]{2,30})[』》]/;
+function bookOf(item) {
+  const match = bookPattern.exec(item?.originalTitle ?? item?.title ?? '');
+  return match ? match[1].replace(/\s+/g, '') : '';
+}
+const commonWords = new Set(['그림책','활동','수업','자료','참쌤스쿨','다독다독','함께','읽기','독후','활동지','이야기','만들기','하기','우리','서평단','모집']);
+function titleWords(item) {
+  return new Set(String(item.clean ?? item.title ?? '').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
+    .filter((word) => word.length >= 2 && !commonWords.has(word)));
+}
+function followItems(item) {
+  const view = todayView();
+  const out = [];
+  const used = new Set([recordKey(item)]);
+  const push = (other, label) => {
+    const key = recordKey(other);
+    if (!other || used.has(key)) return;
+    used.add(key);
+    out.push({ id:other.id, title:other.title, kind:kindOf(other), timing:label, label,
+      thumbnail:other.thumbnail ?? (other.video ? `https://i.ytimg.com/vi/${other.video}/mqdefault.jpg` : '') });
+  };
+  // 6번: 바구니에서 연 자료면, 같은 날 담아 둔 다음 자료(담은 순서)
+  if (item.basketDate) {
+    const lesson = view.groups.basket.filter((entry) => entry.basketDate === item.basketDate)
+      .sort((a, b) => (settings.basket.find((x) => x.key === a.basketKey && x.date === a.basketDate)?.added ?? 0)
+        - (settings.basket.find((x) => x.key === b.basketKey && x.date === b.basketDate)?.added ?? 0));
+    const index = lesson.findIndex((entry) => entry.basketKey === (item.basketKey ?? recordKey(item)));
+    const next = index >= 0 ? lesson[index + 1] : null;
+    if (next) push(next, `수업 순서 ${index + 2}/${lesson.length}`);
+  }
+  // 2번: 연재(묶음 이름 + n/m편)의 다음 편
+  const part = /^(\d+)\/(\d+)$/.exec(item.part ?? '');
+  if (part && item.series) {
+    const want = `${Number(part[1]) + 1}/${part[2]}`;
+    const next = view.groups.all.find((other) => other.series === item.series && other.part === want);
+    if (next) push(next, `다음 편 ${want}`);
+  }
+  // 3번: 같은 그림책으로 만든 다른 자료 — 『책 이름』이 같거나, 다독다독 글끼리 제목의 낱말이 두 개 이상 겹치면
+  const book = bookOf(item);
+  const picture = book || item.blogName === '다독다독';
+  if (picture) {
+    const mine = titleWords(item);
+    const scored = [];
+    for (const other of view.groups.all) {
+      if (other === item || used.has(recordKey(other))) continue;
+      if (book && bookOf(other) === book) { scored.push([other, 10]); continue; }
+      if (other.blogName !== '다독다독' && !other.video) continue;
+      let shared = 0;
+      for (const word of titleWords(other)) if (mine.has(word)) shared += 1;
+      if (shared >= 2) scored.push([other, shared]);
+    }
+    for (const [other] of scored.sort((a, b) => b[1] - a[1]).slice(0, 5)) push(other, book ? `같은 그림책 『${book}』` : '같은 그림책 자료');
+  }
+  return out;
+}
+ipcMain.on('player:follow', (event, token) => {
+  const slot = slotOf(event.sender);
+  if (!slot || slot.playback?.token !== token || !slot.playback.item) return;
+  slot.win.webContents.send('player:follow', token, followItems(slot.playback.item));
+});
+
 // 소비 3번: 영상을 다 본 뒤 이어서 볼 자료를 영상 창에 보여 줍니다.
 ipcMain.on('player:related', (event, token) => {
   const slot = slotOf(event.sender);
@@ -872,7 +982,7 @@ ipcMain.on('player:related', (event, token) => {
 });
 
 ipcMain.on('player:open', (event, id) => {
-  if (!slotOf(event.sender) || typeof id !== 'string' || !/^(all|week):/.test(id)) return;
+  if (!slotOf(event.sender) || typeof id !== 'string' || id.length > 300 || !todayView().items.has(id)) return;
   openItem(id);
 });
 
@@ -1082,8 +1192,27 @@ const settingHandlers = {
 const settingActions = {
   region:() => openWelcome('region'), snow:() => previewSnow(), logo:() => toggleClassMode(), usage:() => showUsage(),
   welcome:() => openWelcome(), diagnostics:() => copyDiagnostics(), logs:() => shell.openPath(log.directory),
-  about:() => showAbout(), update:() => runUpdateCheck(true)
+  about:() => showAbout(), update:() => runUpdateCheck(true), report:() => reportProblem()
 };
+
+// 8번: 문제 알리기 — GitHub 저장소의 '새 문제' 화면을 버전·Windows 정보·최근 기록과 함께 엽니다(개인정보 없음).
+function reportProblem() {
+  let recent = '';
+  try {
+    const text = fs.readFileSync(path.join(log.directory, 'main.log'), 'utf8');
+    recent = text.split(/\r?\n/).filter((line) => /warn|error|fail/i.test(line)).slice(-12).join('\n')
+      .replace(/[A-Z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\…').slice(0, 2500);
+  } catch { /* 기록 없음 */ }
+  const body = [
+    '### 어떤 문제가 있었나요?', '(여기에 적어 주세요. 화면을 찍어 붙이면 더 좋아요.)', '',
+    '### 환경', `- 수업서랍 ${app.getVersion()}`, `- Windows ${process.getSystemVersion?.() ?? ''} · 화면 ${screen.getAllDisplays().length}개`,
+    `- 글자 크기 ${settings.fontScale} · 학년 ${settings.myGrade || '-'}`, '', '### 최근 기록', '```', recent || '(없음)', '```'
+  ].join('\n');
+  const url = new URL('https://github.com/bjh4042/cswidget/issues/new');
+  url.searchParams.set('title', `[문제] `);
+  url.searchParams.set('body', body);
+  shell.openExternal(url.href);
+}
 
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
@@ -1523,6 +1652,14 @@ function makePanel() {
       if (upcoming) { group = 'date'; lessonDate = upcoming.iso === models.koreaDate() ? '' : upcoming.iso; showPanel('list'); }
     }
     if (action === 'settings') { hidePanel(); openSettings(); }
+    // 7번: 오늘(또는 고른 날) 바구니 자료를 QR 한 화면에
+    if (action === 'shareBasket') {
+      const day = typeof id === 'string' && models.validLessonDate(id) ? id : models.koreaDate();
+      const entries = todayView().groups.basket.filter((item) => item.basketDate === day && item.source).slice(0, 9);
+      if (entries.length) openShareMany(`${basketLabel(day, models.koreaDate()).replace(/ 수업$/, '')} 수업 자료`, entries);
+    }
+    // 10번: 처음 둘러보기 — 다음 단계 / 그만 보기
+    if (action === 'tour') { updateSettings({tourStep:id === 'done' ? 3 : Math.min(3, (settings.tourStep ?? 0) + 1)}); drawPanel(); }
     if (action === 'search' && typeof id === 'string' && id.length <= 40) openSearch(id);
     if (action === 'share' && typeof id === 'string') {
       const item = todayView().items.get(id);
@@ -1721,7 +1858,8 @@ function startApp() {
       fetcher:(url,options) => net.fetch(url,options),
       log,
       onChange:() => { drawPanel(); notifyToday(); refreshBadgeDot(); },
-      firstDelay:loginDelay
+      firstDelay:loginDelay,
+      remoteUrl:packageInfo.chamssaem?.feedUrl ?? ''
     });
     const initial = site.feeds.snapshot();
     const baseline = {...settings.seen};

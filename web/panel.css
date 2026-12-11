@@ -291,3 +291,22 @@ footer .quiet { min-height: 30px; }
   .snow i { animation-duration: calc(var(--d) * 1.8); }
   [data-level=busy] .dot { animation: none; }
 }
+
+/* ── 1.1: 분류 둘러보기 · 새 학기 줄 · 바구니 QR · 처음 둘러보기 ───────── */
+.category-cards { display: grid; grid-auto-flow: column; grid-auto-columns: 92px; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.category-card { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); text-align: left; }
+.category-card:hover { background: var(--hover); border-color: var(--accent); }
+.category-cover { display: block; width: 100%; height: 46px; border-radius: 7px; overflow: hidden; background: var(--blog-bg); }
+.category-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.category-card strong { max-width: 100%; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 750; }
+.category-card small { font-size: 10.5px; color: var(--muted); }
+.newterm-line { background: #e3ecfb; color: #1f4f98; }
+:root[data-theme=dark] .newterm-line { background: #26364f; color: #c4d9ff; }
+.basket-qr { align-self: flex-start; }
+.tour { display: grid; gap: 8px; padding: 11px 12px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); }
+.tour p { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.5; }
+.tour-actions { display: flex; align-items: center; gap: 6px; }
+.tour-actions span { flex: 1; font-size: 12px; opacity: .8; }
+.tour .ghost { color: var(--accent-fg); opacity: .85; }
+.tour .ghost:hover { background: #ffffff22; color: var(--accent-fg); }
+.tour .primary { background: var(--accent-fg); color: var(--accent); }

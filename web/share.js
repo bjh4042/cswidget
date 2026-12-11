@@ -1,6 +1,30 @@
 const el = (id) => document.getElementById(id);
 let current = null;
+// 7번: 바구니 자료 여러 개를 QR 한 화면에(학생은 필요한 QR을 찍음)
+function showMany(data) {
+  document.body.classList.add('many-mode');
+  document.title = `QR 모아 보기 · ${data.title}`;
+  el('title').textContent = data.title;
+  el('qr').hidden = true;
+  el('url').hidden = true;
+  for (const id of ['copy', 'colleague']) el(id).hidden = true;
+  el('many').hidden = false;
+  el('many').replaceChildren(...data.many.map((entry, index) => {
+    const card = document.createElement('figure');
+    const image = document.createElement('img');
+    image.src = entry.qr;
+    image.alt = `${entry.title} QR 코드`;
+    const caption = document.createElement('figcaption');
+    caption.textContent = `${index + 1}. ${entry.title}`;
+    card.append(image, caption);
+    return card;
+  }));
+  el('many').style.setProperty('--columns', String(Math.min(3, data.many.length)));
+  el('full').focus();
+}
+
 window.lessonShare.receive((data) => {
+  if (Array.isArray(data.many)) { current = null; showMany(data); return; }
   current = data;
   document.title = `QR 공유 · ${data.title}`;
   el('title').textContent = data.title;

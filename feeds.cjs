@@ -323,7 +323,24 @@ function mergeRecords(previous, incoming, now) {
   return [...records.values()].sort((a,b) => (storageDate(b) - storageDate(a)) || (b.firstSeen - a.firstSeen)).slice(0, 6000);
 }
 
-async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, log = console, onChange = () => {}, firstDelay = 0 } = {}) {
+// 9번: 매일 새벽 GitHub에서 블로그·유튜브 전체 목록을 새로 모아 둡니다(feed 가지의 feed.json).
+// 앱은 하루에 한 번 이 목록을 받아, 새 글은 더하고 분류·날짜가 바뀐 글은 고칩니다.
+function mergeRemote(records = [], remote = []) {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  for (const item of remote) {
+    if (!item?.id || typeof item.title !== 'string') continue;
+    const known = byId.get(item.id);
+    if (!known) { byId.set(item.id, { ...item, dateOnly:true, firstSeen:0 }); continue; }
+    byId.set(item.id, { ...known, title:item.title || known.title,
+      categories:item.categories?.length ? item.categories : known.categories,
+      published:known.published && !known.dateOnly && !known.dateApprox ? known.published : (item.published ?? known.published),
+      dateApprox:item.published && !item.dateApprox ? undefined : known.dateApprox,
+      thumbnail:known.thumbnail ?? item.thumbnail });
+  }
+  return [...byId.values()].sort((a, b) => (b.published ?? 0) - (a.published ?? 0)).slice(0, 6000);
+}
+
+async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, log = console, onChange = () => {}, firstDelay = 0, remoteUrl = '' } = {}) {
   const read = createReader(fetcher);
   async function readState(file) {
     if (!file) return {};
@@ -349,11 +366,31 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
     }
     return merged;
   };
-  let state = { blog:combine('blog'), youtube:combine('youtube'), tools:combine('tools'), songs:combine('songs') };
+  let state = { blog:combine('blog'), youtube:combine('youtube'), tools:combine('tools'), songs:combine('songs'), remote:cached.remote ?? null };
   let active = null;
   let lastAttempt = 0;
 
+  async function refreshRemote() {
+    if (!remoteUrl || Date.now() - (state.remote?.checked ?? 0) < 20 * 60 * 60 * 1000) return;
+    try {
+      const response = await fetcher(remoteUrl, { signal:AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = JSON.parse(await response.text());
+      const generated = String(data.crawled?.at ?? data.generated ?? '');
+      if (generated && generated !== state.remote?.generated) {
+        if (Array.isArray(data.blog?.records) && data.blog.records.length > 100) state.blog = { ...state.blog, records:mergeRemote(state.blog.records, data.blog.records) };
+        if (Array.isArray(data.youtube?.records) && data.youtube.records.length > 100) state.youtube = { ...state.youtube, records:mergeRemote(state.youtube.records, data.youtube.records) };
+        log.info?.(`remote feed list ${generated}: blog ${data.blog?.records?.length ?? 0}, youtube ${data.youtube?.records?.length ?? 0}`);
+      }
+      state.remote = { generated:generated || state.remote?.generated, checked:Date.now() };
+    } catch (error) {
+      log.warn('remote feed list failed:', error.message);
+      state.remote = { ...state.remote, checked:Date.now() - 18 * 60 * 60 * 1000 }; // 2시간 뒤 다시
+    }
+  }
+
   async function refresh() {
+    await refreshRemote();
     const run = async (key, collect) => {
       const previous = state[key];
       try {
@@ -378,7 +415,7 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
     const [blog,youtube,tools,songs] = await Promise.all([
       run('blog',collectBlog),run('youtube',collectVideos),catalogue(),run('songs',collectSongs)
     ]);
-    state = {blog,youtube,tools,songs};
+    state = {blog,youtube,tools,songs,remote:state.remote};
     if (cachePath) {
       try {
         await fs.mkdir(path.dirname(cachePath), { recursive: true });
@@ -414,4 +451,4 @@ async function createFeeds({ cachePath, seedPath, fetcher = globalThis.fetch, lo
     close: () => { closed = true; clearTimeout(timer); } };
 }
 
-module.exports = { createFeeds, interval, playlist, parseBlog, parseVideos, parseVideoPage, parseBlogArchive, parseApps, parsePlaylistPage, decode };
+module.exports = { mergeRemote, createFeeds, interval, playlist, parseBlog, parseVideos, parseVideoPage, parseBlogArchive, parseApps, parsePlaylistPage, decode };

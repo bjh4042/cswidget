@@ -1,6 +1,6 @@
 {
   "name": "chamssaem-lesson-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "main": "main.cjs",
@@ -16,7 +16,8 @@
   "homepage": "https://chamssaem.com/",
   "chamssaem": {
     "updateUrl": "https://github.com/bjh4042/cswidget/releases/latest",
-    "downloadPage": "https://chamssaem.com/"
+    "downloadPage": "https://chamssaem.com/",
+    "feedUrl": "https://raw.githubusercontent.com/bjh4042/cswidget/feed/feed.json"
   },
   "scripts": {
     "start": "electron .",
