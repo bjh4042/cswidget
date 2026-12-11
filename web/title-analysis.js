@@ -34,8 +34,14 @@ export function categorySeries(category = '') {
 const noticeWords = /모집|신청하세요|신청 안내|참가자|구매 가능|구독하세요|이벤트|공모전|콘텐츠\s*축제|워크숍|서평단|당첨/;
 const hangul = /[가-힣]/;
 
+// '#한글날 #세종대왕' 같은 해시태그(제목에서는 떼고, 시기·주제를 알아보는 데 씁니다)
+export function hashtagsIn(text) {
+  return [...new Set([...String(text ?? '').matchAll(/(?:^|\s)#([^\s#,.!?]{1,20})/g)].map((match) => match[1]))]
+    .filter((tag) => !/^(참쌤스쿨|chamssaem|shorts|쇼츠)$/i.test(tag));
+}
+
 function tidy(text) {
-  return text.replace(emoji, ' ').replace(/[ \t ]+/g, ' ').replace(/\s+([,.!?:])/g, '$1').trim()
+  return text.replace(emoji, ' ').replace(/(^|\s)#[^\s#]+/g, ' ').replace(/[ \t ]+/g, ' ').replace(/\s+([,.!?:])/g, '$1').trim()
     .replace(/^[-–·:,\s]+|[-–·:,\s]+$/g, '');
 }
 
@@ -74,7 +80,8 @@ function editionYear(month, published) {
 export function analyzeTitle(raw, published) {
   const original = String(raw ?? '').normalize('NFC');
   let text = original.replace(emoji, ' ').replace(/\s+/g, ' ').trim();
-  const info = { series:'', lang:hangul.test(original) ? 'ko' : 'en', notice:noticeWords.test(original), months:[], year:null, subtitle:'', part:'', variant:'' };
+  const hashtags = hashtagsIn(original);
+  const info = { hashtags, series:'', lang:hangul.test(original) ? 'ko' : 'en', notice:noticeWords.test(original), months:[], year:null, subtitle:'', part:'', variant:'' };
 
   // '본제목 | 부제 | 묶음 3/5' → 본제목만 남기고 나머지는 부제·묶음으로
   const pieces = text.split(/\s*[|｜]\s*/).map(tidy).filter(Boolean);

@@ -245,7 +245,7 @@ function renderList() {
   const gradeNumber = view.group === 'songs' ? 0 : parseInt(grade.value,10);
   const items = view.items.map((item) => {
     const title = normalize(item.title);
-    const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,item.origin,
+    const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,...(item.hashtags ?? []),item.origin,
       ...(item.aliases ?? []),...item.grades.map((value) => `${value}학년`)].filter(Boolean).join(' '));
     const score = words.reduce((sum,word) => sum + (title.includes(word) ? 2 : 0),0);
     return {item,searchText,score};

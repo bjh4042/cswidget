@@ -158,3 +158,31 @@ test('시기 추천: 몇 해 전 이맘때 올린 글, 오래된 크리스마스
   assert.ok(!ids.includes('b'));
   assert.ok(ids.indexOf('d') < ids.indexOf('c'));
 });
+
+test('시기 추천은 제목과 올린 날짜를 함께 봄: 같은 제목이라도 그 무렵 올린 글이 앞', async () => {
+  const { dateRecommendations } = await import('../web/date-recommendations.js');
+  const { analyzeTitle } = await import('../web/title-analysis.js');
+  assert.equal(analyzeTitle('[월계수] 한글날과 세종대왕 #참쌤스쿨 #한글날 #세종대왕').clean, '한글날과 세종대왕');
+  const at = (iso) => Date.parse(`${iso}T03:00:00Z`);
+  const items = [
+    { id:'spring', title:'개학 첫날 학급 세우기 활동', category:'계기교육', grades:[], published:at('2025-02-24'), source:'https://chamssaem.com/1' },
+    { id:'autumn', title:'개학 첫날 학급 다시 세우기 활동', category:'계기교육', grades:[], published:at('2025-08-18'), source:'https://chamssaem.com/2' }
+  ];
+  const picks = dateRecommendations(items, '2027-03-02');
+  assert.equal(picks[0]?.id, 'spring');
+  assert.match(picks[0].timing, /해마다 이 무렵/);
+});
+
+test('해시태그로 시기를 알아봄: 제목에 없고 해시태그에만 #한글날', async () => {
+  const { dateRecommendations } = await import('../web/date-recommendations.js');
+  const { buildFeedCards } = await import('../web/feed-cards.js');
+  const at = (iso) => Date.parse(`${iso}T03:00:00Z`);
+  const cards = buildFeedCards({ blog:{ records:[] }, youtube:{ records:[
+    { id:'abcdefghijk', title:'세종대왕 입체 카드 만들기 #한글날 #세종대왕', published:at('2025-10-03') }
+  ] } }, [], '2026-10-07');
+  const card = cards.youtube[0];
+  assert.equal(card.title, '세종대왕 입체 카드 만들기');
+  assert.deepEqual(card.hashtags, ['한글날', '세종대왕']);
+  const picks = dateRecommendations([{ ...card, category:'계기교육', grades:[] }], '2026-10-07');
+  assert.match(picks[0]?.timing ?? '', /한글날/);
+});

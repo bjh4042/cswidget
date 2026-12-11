@@ -1,4 +1,4 @@
-import { analyzeTitle, categorySeries, sameContent } from './title-analysis.js';
+import { analyzeTitle, categorySeries, hashtagsIn, sameContent } from './title-analysis.js';
 const blogUrl = 'https://chamssaem.com/';
 const day = 86400000;
 const noClass = /모집|신청|구매|서평단|이벤트|출간|안내사항|마감|워크숍|연수|중등|유치원|곰곰놀이터|iPad|아이패드|태블릿|리뷰|활동 영상/i;
@@ -53,7 +53,8 @@ function tidyFields(record, category = '') {
   const variant = info.variant === 'Inst.' ? ' · 반주' : '';
   return {
     info, series, title:`${series ? `[${series}] ` : ''}${info.clean}${variant}`, originalTitle:record.title,
-    part:info.part, lang:info.lang, notice:info.notice, variant:info.variant, subtitle:info.subtitle
+    part:info.part, lang:info.lang, notice:info.notice, variant:info.variant, subtitle:info.subtitle,
+    hashtags:[...new Set([...info.hashtags, ...hashtagsIn(record.description)])].slice(0, 15)
   };
 }
 

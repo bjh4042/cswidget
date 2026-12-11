@@ -69,11 +69,34 @@ function issuedFor(item, year, month) {
 }
 
 // 오래된 글은 해가 갈수록 조금씩 뒤로: 같은 크리스마스 자료라면 올해 글이 먼저 나옵니다.
+// 올린 날(월·일)이 추천하려는 날보다 며칠 앞·뒤인지(해는 무시, -182~182). 음수면 그 시기보다 먼저 올린 글.
+function postedGap(item, iso) {
+  const posted = koreaDate(new Date(item.published));
+  const on = (value) => Date.UTC(2001, Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
+  let gap = Math.round((on(posted) - on(iso)) / days);
+  if (gap > 182) gap -= 365;
+  if (gap < -182) gap += 365;
+  return gap;
+}
+
+// 시기 추천은 제목과 올린 날짜를 함께 봅니다.
+// - 제목이 그 시기(기념일·계절·학기)를 가리키고, 그 무렵(두 달 전~3주 뒤)에 올린 글이면 더 앞으로
+// - 제목은 맞지만 전혀 다른 때 올린 글(예: 8월에 올린 2학기 '개학' 글을 3월에)은 뒤로
+// - 오래된 글은 해가 갈수록 조금씩 뒤로: 같은 크리스마스 자료라면 올해 글이 먼저
 function choice(item, iso, year, month) {
   const match = choiceOf(item, iso, year, month);
   if (!match || !item.published) return match;
-  const years = Math.floor((Date.parse(iso) - item.published) / (365 * days));
-  return years > 0 ? { ...match, score:match.score - Math.min(5, years) * 2 } : match;
+  let score = match.score;
+  let timing = match.timing;
+  const age = (Date.parse(iso) - item.published) / days;
+  if (!item.dateApprox && match.dateKind !== '바로 쓰는 수업' && !/이맘때/.test(timing)) {
+    const gap = postedGap(item, iso);
+    if (gap >= -60 && gap <= 21) { score += 6; if (age > 300) timing = `${timing} · 해마다 이 무렵 올린 글`; }
+    else if (age > 60 && (gap < -100 || gap > 45)) score -= 20;
+  }
+  const years = Math.floor(age / 365);
+  if (years > 0) score -= Math.min(5, years) * 2;
+  return { ...match, score, timing };
 }
 
 // 올린 날짜 분석: 몇 해 전 이맘때(앞뒤 3주) 올린 수업 자료는 그 시기에 쓰던 자료일 가능성이 높습니다.
@@ -90,7 +113,8 @@ function sameSeasonBefore(item, iso) {
 function choiceOf(item, iso, year, month) {
   const edition = issuedFor(item,year,month);
   if (!edition.accepted) return null;
-  const words = [item.title,item.originalTitle,item.topic,...(item.aliases ?? [])].filter(Boolean).join(' ');
+  // 제목·원래 제목·주제·해시태그(#한글날 #세종대왕)를 함께 봅니다.
+  const words = [item.title,item.originalTitle,item.topic,...(item.aliases ?? []),...(item.hashtags ?? [])].filter(Boolean).join(' ');
   const matches = occasions.filter((entry) => entry.pattern.test(words));
   const events = matches.flatMap((entry) => {
     const match = seasonal(entry.window,iso);
