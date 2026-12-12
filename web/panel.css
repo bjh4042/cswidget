@@ -317,3 +317,5 @@ footer .quiet { min-height: 30px; }
 .word blockquote::before { content: '“'; margin-right: 1px; color: var(--accent); font-weight: 800; }
 .word blockquote::after { content: '”'; margin-left: 1px; color: var(--accent); font-weight: 800; }
 .word figcaption { margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--muted); }
+#b-greet.word-bubble { display: grid; gap: 2px; max-width: 320px; font-weight: 700; line-height: 1.5; border-left: 3px solid var(--accent); }
+#b-greet .word-cap { font-size: 11px; font-weight: 700; color: var(--accent); }

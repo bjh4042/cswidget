@@ -504,8 +504,13 @@ function renderBubble(previous, newSession) {
   root.dataset.balign = info.align;
   root.dataset.btail = info.tail;
   const pick = view.today;
-  el('b-greet').textContent = view.snow ? `${view.greeting} 밖에 눈이 와요!` : view.greeting;
-  el('b-line').textContent = view.notice || (pick ? phrase(pick) : '오늘 쓸 자료를 찾아볼까요?');
+  // 그날 처음 켜졌을 때는 인사 대신 '선생님의 한 마디'
+  const greet = el('b-greet');
+  greet.classList.toggle('word-bubble', Boolean(view.word));
+  if (view.word) {
+    greet.replaceChildren(textNode('small','선생님의 한 마디','word-cap'), document.createTextNode(view.word.text));
+  } else greet.textContent = view.snow ? `${view.greeting} 밖에 눈이 와요!` : view.greeting;
+  el('b-line').textContent = view.notice || (pick ? phrase(pick) : view.word ? `${view.greeting} 오늘 쓸 자료를 찾아볼까요?` : '오늘 쓸 자료를 찾아볼까요?');
   el('b-card').hidden = !pick;
   if (pick) {
     if (pick.id !== previous?.today?.id) el('b-art').replaceChildren(thumbnail(pick));

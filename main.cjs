@@ -470,7 +470,7 @@ function drawPanel() {
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
     categoryOrder:mode === 'list' && group === 'blog' ? models.categoryOrder : [],
     // 선생님의 한 마디(2021 참쌤스쿨 다이어리) — 하루에 하나, 요일·시기·비 오는 날에 맞춰
-    word:mode === 'menu' ? todayWord(view.date) : null,
+    word:mode === 'menu' || (mode === 'bubble' && bubbleWord) ? todayWord(view.date) : null,
     newTerm:view.groups.newterm.length ? { label:newTermSeason(view.date), count:view.groups.newterm.length } : null,
     tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1
   });
@@ -507,6 +507,7 @@ function showPanel(next, message = '', extra = {}) {
   if (!badgeReady || quitting) return;
   specialPick = extra.pick ?? null;
   bubbleAction = extra.action ?? null;
+  bubbleWord = next === 'bubble' && extra.word === true;
   if (quietHidden) { quietHidden = false; quietOverride = true; }
   if (!badge.isVisible()) badge.showInactive();
   if (settings.dock) peekBadge(true);
@@ -524,7 +525,7 @@ function showPanel(next, message = '', extra = {}) {
     panel.focus();
   } else {
     panel.showInactive();
-    bubbleTimer = setTimeout(() => { if (mode === 'bubble' && !panel.isFocused()) hidePanel(); }, 15000);
+    bubbleTimer = setTimeout(() => { if (mode === 'bubble' && !panel.isFocused()) hidePanel(); }, bubbleWord ? 25000 : 15000);
   }
 }
 
@@ -554,10 +555,13 @@ function morningPick(view, date) {
 
 // 소비 8번: 말풍선 설정과 관계없이(끄기 제외) 새 영상은 썸네일과 함께 바로 알립니다.
 function newVideoNotice(view) {
-  const records = view.state.youtube?.records ?? [];
+  // 올린 지 14일 안의 영상만 '새 영상'으로 셉니다(전체 목록에 든 예전 영상이 한꺼번에 '새 영상'이 되지 않게).
+  const recent = Date.now() - 14 * 86400000;
+  const records = (view.state.youtube?.records ?? []).filter((record) => record.published && !record.dateApprox && record.published >= recent);
   const known = new Set(settings.videoNotified ?? []);
   const fresh = records.filter(({id}) => !known.has(id));
   if (!fresh.length) return null;
+  if (!settings.videoNotified?.length) { updateSettings({videoNotified:records.map(({id}) => id).slice(0,500)}); return null; }
   updateSettings({videoNotified:[...fresh.map(({id}) => id), ...(settings.videoNotified ?? [])].slice(0,500)});
   const newest = view.groups.youtube.find((item) => item.video === fresh[0].id);
   return newest ? { pick:newest, count:fresh.length } : null;
@@ -565,38 +569,42 @@ function newVideoNotice(view) {
 
 // 4번: 말풍선은 하루 한 번, 아침(7시~정오)에만 띄웁니다. '이번 주는 그만'을 누르면 그 주 일요일까지 쉽니다.
 // 띄울 내용은 하나만 고릅니다: 오늘 바구니 → 아침 노래 → 월요일 꾸러미 → 새 영상 → 오늘의 추천
+// 4번 + 선생님의 한 마디: 그날 처음 켜지면(윈도우를 켜고 수업서랍이 시작되면) 맨 먼저 '선생님의 한 마디' 말풍선.
+// 같은 말풍선에 오늘 쓸 자료 하나를 함께 보여 주고, 그날은 말풍선을 더 띄우지 않습니다.
+// 그날 처음 켠 뒤에는 아침(7시~정오)에 한 번만: 오늘 바구니 → 아침 노래 → 월요일 꾸러미 → 새 영상 → 오늘의 추천
+let bubbleWord = false;
+function bubbleChoice(view, date) {
+  const basket = basketToday(date);
+  if (basket.length) {
+    const first = view.groups.basket.find((item) => item.basketDate === date);
+    return { message:`오늘 바구니에 담아 둔 자료 ${basket.length}개예요`, pick:first, action:{label:'바구니 보기',group:'basket'} };
+  }
+  if (morningDue(date)) {
+    const pick = morningPick(view, date);
+    updateSettings({lastMorning:date});
+    if (pick) return { message:'♪ 아침 노래 틀까요?', pick, action:{label:'노래 더 보기',group:'songs'} };
+  }
+  if (weekday(date) === 0 && settings.lastWeekly !== date && view.groups.week.length) {
+    updateSettings({lastWeekly:date});
+    return { message:`이번 주 꾸러미 ${view.groups.week.length}개가 준비됐어요`, pick:view.groups.week[0], action:{label:'꾸러미 보기',group:'week'} };
+  }
+  const video = newVideoNotice(view);
+  if (video) return { message:video.count > 1 ? `새 영상 ${video.count}편이 올라왔어요` : '새 영상이 올라왔어요', pick:video.pick, action:{label:'영상 더 보기',group:'youtube'} };
+  return { message:'', pick:null, action:null };
+}
+
 function notifyToday() {
   if (!site || !badgeReady || !badge.isVisible() || mode || players.video.win || quietActive()) return;
   const date = models.koreaDate();
   if (settings.lastBubble === date || settings.snoozedDate === date || (settings.snoozedUntil && settings.snoozedUntil >= date)) return;
+  const firstToday = settings.lastWord !== date;
   const minute = koreaMinutes();
-  if (minute < 420 || minute >= 720) return;
+  if (!firstToday && (minute < 420 || minute >= 720)) return;
   const view = todayView();
-  const basket = basketToday(date);
-  const morning = morningDue(date);
-  if (settings.alertMode === 'off' && !morning && !basket.length) return;
-  updateSettings({lastBubble:date, lastDaily:date});
-  if (basket.length) {
-    const first = view.groups.basket.find((item) => item.basketDate === date);
-    showPanel('bubble',`오늘 바구니에 담아 둔 자료 ${basket.length}개예요`,{pick:first,action:{label:'바구니 보기',group:'basket'}});
-    return;
-  }
-  if (morning) {
-    const pick = morningPick(view, date);
-    updateSettings({lastMorning:date});
-    if (pick) { showPanel('bubble','♪ 아침 노래 틀까요?',{pick,action:{label:'노래 더 보기',group:'songs'}}); return; }
-  }
-  if (weekday(date) === 0 && settings.lastWeekly !== date && view.groups.week.length) {
-    updateSettings({lastWeekly:date});
-    showPanel('bubble',`이번 주 꾸러미 ${view.groups.week.length}개가 준비됐어요`,{pick:view.groups.week[0],action:{label:'꾸러미 보기',group:'week'}});
-    return;
-  }
-  const video = newVideoNotice(view);
-  if (video) {
-    showPanel('bubble',video.count > 1 ? `새 영상 ${video.count}편이 올라왔어요` : '새 영상이 올라왔어요',{pick:video.pick,action:{label:'영상 더 보기',group:'youtube'}});
-    return;
-  }
-  showPanel('bubble');
+  if (settings.alertMode === 'off' && !morningDue(date) && !basketToday(date).length) return;
+  updateSettings({lastBubble:date, lastDaily:date, lastWord:date});
+  const choice = bubbleChoice(view, date);
+  showPanel('bubble', choice.message, { pick:choice.pick ?? undefined, action:choice.action ?? undefined, word:firstToday });
 }
 
 function refresh() {
@@ -1917,6 +1925,8 @@ function startApp() {
       if (!mode) notifyToday();
     }, 60000);
     setupAutoUpdater();
+    // 켜지자마자(윈도우 시작 후 잠시 뒤) 오늘의 첫 말풍선: 선생님의 한 마디
+    setTimeout(() => { if (!mode) notifyToday(); }, 3500 + loginDelay);
     setTimeout(() => runUpdateCheck(false), 20000 + loginDelay);
     // 받아 둔 업데이트가 있으면 30분마다 쓰지 않는 때인지 봅니다.
     const idleTimer = setInterval(installWhenIdle, 30 * 60 * 1000);
