@@ -496,6 +496,36 @@ function placeTail(target, info) {
 }
 
 let typingTimer;
+// 알림음: 윈도우 경고음 대신 실로폰처럼 맑은 두 음(솔→도). 이 창에서 만들어 따로 파일이 없습니다.
+let audio = null;
+function playChime() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') audio.resume();
+    const start = audio.currentTime + 0.03;
+    const master = audio.createGain();
+    master.gain.value = 0.22;
+    master.connect(audio.destination);
+    [[783.99, 0], [1046.5, 0.16]].forEach(([frequency, delay]) => {
+      for (const [ratio, level] of [[1, 1], [4, 0.12]]) {
+        const tone = audio.createOscillator();
+        const gain = audio.createGain();
+        tone.type = 'sine';
+        tone.frequency.value = frequency * ratio;
+        const at = start + delay;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(level, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + (ratio === 1 ? 0.9 : 0.25));
+        tone.connect(gain).connect(master);
+        tone.start(at);
+        tone.stop(at + 1);
+      }
+    });
+  } catch { /* 소리를 낼 수 없는 PC */ }
+}
+let chimedSession = 0;
+window.lessonPanel.chime(playChime);
+
 function renderBubble(previous, newSession) {
   const stack = el('bubble-stack');
   const info = view.bubble ?? { direction:'up', align:'end', tail:'down', tailAt:300 };
@@ -511,7 +541,17 @@ function renderBubble(previous, newSession) {
     greet.replaceChildren(textNode('small','선생님의 한 마디','word-cap'), document.createTextNode(view.word.text));
   } else greet.textContent = view.snow ? `${view.greeting} 밖에 눈이 와요!` : view.greeting;
   el('b-line').textContent = view.notice || (pick ? phrase(pick) : view.word ? `${view.greeting} 오늘 쓸 자료를 찾아볼까요?` : '오늘 쓸 자료를 찾아볼까요?');
-  el('b-card').hidden = !pick;
+  if (view.chime && view.chime !== chimedSession) { chimedSession = view.chime; playChime(); }
+  // 새 버전 말풍선: 설치 · 나중에
+  const ask = view.updateAsk;
+  if (ask) {
+    greet.classList.remove('word-bubble');
+    greet.textContent = `새 버전 ${ask.version}이 나왔어요. 설치할까요?`;
+    el('b-line').textContent = [...ask.notes.filter(Boolean).map((note) => `• ${note}`), '설치를 누르면 1~2분 뒤 저절로 다시 켜져요.'].join('\n');
+  }
+  el('b-line').classList.toggle('notes', Boolean(ask));
+  const plain = Boolean(ask || view.updating);
+  el('b-card').hidden = !pick || plain;
   if (pick) {
     if (pick.id !== previous?.today?.id) el('b-art').replaceChildren(thumbnail(pick));
     const { tags, rest } = splitPrefix(pick.title);
@@ -522,15 +562,18 @@ function renderBubble(previous, newSession) {
     el('b-card').setAttribute('aria-label',`${pick.title} 열기`);
     el('b-open').textContent = openLabel(pick);
   }
-  el('b-open').hidden = !pick;
-  el('b-share').hidden = !pick;
-  el('b-next').hidden = (view.pickCount ?? 0) < 2;
-  el('b-action').hidden = !view.bubbleAction;
-  el('b-action').textContent = view.bubbleAction?.label ?? '';
+  el('b-open').hidden = !(pick || ask) || view.updating;
+  if (ask) el('b-open').textContent = '지금 설치';
+  el('b-share').hidden = !pick || plain;
+  el('b-next').hidden = plain || (view.pickCount ?? 0) < 2;
+  el('b-action').hidden = !(view.bubbleAction || ask);
+  el('b-action').textContent = ask ? '나중에' : view.bubbleAction?.label ?? '';
+  el('b-snooze').hidden = plain;
+  el('b-chips').hidden = Boolean(view.updating);
   el('b-snow').hidden = !view.snow;
   if (view.snow) fillSnow(el('b-snow'));
   // 꼬리는 로고에 가장 가까운 말풍선에 붙입니다: 위로 쌓이면 카드, 아래·옆이면 첫인사.
-  const target = info.direction === 'up' && pick ? el('b-card') : el('b-greet');
+  const target = info.direction === 'up' && pick && !plain ? el('b-card') : el('b-greet');
   requestAnimationFrame(() => {
     placeTail(target, info);
     window.lessonPanel.command('size', Math.ceil(el('b-inner').offsetHeight + 16));
@@ -861,12 +904,16 @@ window.addEventListener('keydown',(event) => {
   }
 });
 el('b-card').addEventListener('click',() => { if (view?.today) window.lessonPanel.command('open',view.today.id); });
-el('b-open').addEventListener('click',() => { if (view?.today) window.lessonPanel.command('open',view.today.id); });
+el('b-open').addEventListener('click',() => {
+  if (view?.updateAsk) window.lessonPanel.command('update-install');
+  else if (view?.today) window.lessonPanel.command('open',view.today.id);
+});
 el('b-next').addEventListener('click',() => window.lessonPanel.command('next-pick'));
 el('b-share').addEventListener('click',() => { if (view?.today) window.lessonPanel.command('share',view.today.id); });
 el('b-snooze').addEventListener('click',() => window.lessonPanel.command('snooze'));
 el('b-action').addEventListener('click',() => {
-  if (view?.bubbleAction?.group) window.lessonPanel.command('browse',view.bubbleAction.group);
+  if (view?.updateAsk) window.lessonPanel.command('update-later');
+  else if (view?.bubbleAction?.group) window.lessonPanel.command('browse',view.bubbleAction.group);
   else window.lessonPanel.command('expand');
 });
 window.lessonPanel.receive(applyView);

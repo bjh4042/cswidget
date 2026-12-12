@@ -42,7 +42,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
   region:null, snowEffect:true, acrylic:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
-  quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
+  chime:true, quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
 let mode = '';
@@ -418,6 +418,11 @@ async function refreshWeather() {
   }
 }
 
+// 알림음 켜면 한 번 들려 줍니다.
+function previewChime() {
+  if (panelReady && panel && !panel.isDestroyed()) panel.webContents.send('panel:chime');
+}
+
 function previewSnow() {
   snowPreviewUntil = Date.now() + 30000;
   showPanel('menu');
@@ -482,6 +487,10 @@ function drawPanel() {
     menuLayout:custom.parseMenuLayout(settings.menuLayout), shortcut:custom.shortcutLabel(searchShortcut),
     // 선생님의 한 마디(2021 참쌤스쿨 다이어리) — 하루에 하나, 요일·시기·비 오는 날에 맞춰
     word:mode === 'menu' || (mode === 'bubble' && bubbleWord) ? todayWord(view.date) : null,
+    // 새 버전 말풍선(설치 · 나중에)과 알림음
+    updateAsk:mode === 'bubble' && bubbleUpdate ? { version:updateInfo.version, notes:String(updateInfo.notes ?? '').split('\n• ').slice(0, 3) } : null,
+    chime:mode === 'bubble' && bubbleChime ? session : 0,
+    updating:mode === 'bubble' && updateInfo.status === 'downloading',
     newTerm:view.groups.newterm.length ? { label:newTermSeason(view.date), count:view.groups.newterm.length } : null,
     tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1
   });
@@ -519,6 +528,8 @@ function showPanel(next, message = '', extra = {}) {
   specialPick = extra.pick ?? null;
   bubbleAction = extra.action ?? null;
   bubbleWord = next === 'bubble' && extra.word === true;
+  bubbleUpdate = next === 'bubble' && extra.update === true;
+  bubbleChime = next === 'bubble' && settings.chime !== false && (bubbleUpdate || bubbleWord);
   if (quietHidden) { quietHidden = false; quietOverride = true; }
   if (!badge.isVisible()) badge.showInactive();
   if (settings.dock) peekBadge(true);
@@ -536,7 +547,12 @@ function showPanel(next, message = '', extra = {}) {
     panel.focus();
   } else {
     panel.showInactive();
-    bubbleTimer = setTimeout(() => { if (mode === 'bubble' && !panel.isFocused()) hidePanel(); }, bubbleWord ? 25000 : 15000);
+    bubbleTimer = setTimeout(() => {
+      if (mode !== 'bubble' || panel.isFocused()) return;
+      // 업데이트 말풍선에 답이 없으면 2시간 뒤에 다시 물어요.
+      if (bubbleUpdate) updateAskAfter = Date.now() + 2 * 60 * 60 * 1000;
+      hidePanel();
+    }, bubbleUpdate ? 60000 : bubbleWord ? 25000 : 15000);
   }
 }
 
@@ -608,6 +624,8 @@ function newVideoNotice(view) {
 // 같은 말풍선에 오늘 쓸 자료 하나를 함께 보여 주고, 그날은 말풍선을 더 띄우지 않습니다.
 // 그날 처음 켠 뒤에는 아침(7시~정오)에 한 번만: 오늘 바구니 → 아침 노래 → 월요일 꾸러미 → 새 영상 → 오늘의 추천
 let bubbleWord = false;
+let bubbleUpdate = false;
+let bubbleChime = false;
 function bubbleChoice(view, date) {
   const basket = basketToday(date);
   if (basket.length) {
@@ -1217,7 +1235,7 @@ function settingsState() {
       startup:startup ? startup.registered && startup.approved : null,
       quietKind:settings.quietKind, classStart:settings.timetable.start, classLength:settings.timetable.length,
       classRest:settings.timetable.rest, lunchAfter:settings.timetable.lunchAfter, lunchLength:settings.timetable.lunch,
-      classCount:settings.timetable.count, startView:settings.startView
+      classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false
     },
     options:{
       morningTimes:morningTimes.map((value) => [value, clockLabel(value)]), quietStarts:quietStarts.map((value) => [value, clockLabel(value)]),
@@ -1271,6 +1289,7 @@ const settingHandlers = {
     updateSettings({categoryPrefs:next});
   },
   menuLayout:(value) => updateSettings({menuLayout:custom.menuLayoutText(custom.parseMenuLayout(value))}),
+  chime:(value) => { updateSettings({chime:value === true}); if (value === true) previewChime(); },
   startView:(value) => custom.startViews.some(([id]) => id === value) && updateSettings({startView:value}),
   shortcut:(value) => {
     shortcutError = '';
@@ -1311,11 +1330,11 @@ function reportProblem() {
   ].join('\n'));
   const form = reportForm();
   if (!form) {
-    dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'문제 알리기 창은 곧 열릴 예정이에요.',
+    dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'문제 알리기 창은 곧 열릴 예정이에요.',
       detail:'문제 정보(버전·최근 기록)를 복사해 두었어요. 수업서랍을 알려 준 분께 메시지로 붙여 넣어 보내 주세요.' });
     return;
   }
-  dialog.showMessageBox({ type:'info', title, buttons:['폼 열기'], message:'문제 정보를 복사해 두었어요.',
+  dialog.showMessageBox({ type:'none', title, buttons:['폼 열기'], message:'문제 정보를 복사해 두었어요.',
     detail:"열리는 폼에 어떤 문제였는지 적고, '문제 정보' 칸에 붙여 넣기(Ctrl+V) 해 주세요." })
     .then(() => shell.openExternal(form));
 }
@@ -1380,7 +1399,7 @@ function usageReport() {
 
 async function showUsage() {
   const report = usageReport();
-  const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['닫기','기록 복사'], defaultId:0, cancelId:0, noLink:true,
+  const { response } = await dialog.showMessageBox({ type:'none', title, buttons:['닫기','기록 복사'], defaultId:0, cancelId:0, noLink:true,
     message:report.split('\n')[0], detail:`${report.split('\n').slice(1).join('\n')}\n\n이 기록은 이 PC에만 저장되고 어디로도 보내지 않아요.` });
   if (response === 1) clipboard.writeText(report);
 }
@@ -1436,13 +1455,13 @@ function diagnostics() {
 
 function copyDiagnostics() {
   clipboard.writeText(diagnostics());
-  dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'문제 정보를 복사했어요.',
+  dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'문제 정보를 복사했어요.',
     detail:'메신저나 메일 창에 붙여 넣어(Ctrl+V) 보내 주세요. 이름이나 열어 본 자료 목록은 들어 있지 않아요.' });
 }
 
 // 개선 9번: 도입 심사·안내용 정보
 function showAbout() {
-  dialog.showMessageBox({ type:'info', title, buttons:['확인','저장 폴더 열기'], defaultId:0, noLink:true,
+  dialog.showMessageBox({ type:'none', title, buttons:['확인','저장 폴더 열기'], defaultId:0, noLink:true,
     message:`${title} ${app.getVersion()}`,
     detail:[
       '참쌤스쿨 블로그, 공식 유튜브, 참코딩 수업 앱, 차곡차곡 노래를 날짜와 학년에 맞춰 추천하는 교사용 도우미입니다.',
@@ -1503,7 +1522,7 @@ function setupAutoUpdater() {
   });
   autoUpdater.on('update-not-available', () => {
     updateInfo = { status:'latest', version:app.getVersion(), checked:Date.now() };
-    if (manualCheck) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
+    if (manualCheck) dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
     manualCheck = false;
   });
   autoUpdater.on('update-downloaded', (info) => {
@@ -1515,7 +1534,7 @@ function setupAutoUpdater() {
     const wasDownloading = updateInfo.status === 'downloading';
     updateInfo = { status:'error', error:error?.message ?? String(error) };
     log.warn('auto update failed:', updateInfo.error);
-    if (manualCheck || wasDownloading) dialog.showMessageBox({ type:'warning', title, buttons:['확인'], message:'업데이트를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 로고 오른쪽 클릭 → 업데이트 확인을 다시 눌러 주세요.' });
+    if (manualCheck || wasDownloading) dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'업데이트를 받지 못했어요.', detail:'인터넷 연결을 확인한 뒤 로고 오른쪽 클릭 → 업데이트 확인을 다시 눌러 주세요.' });
     manualCheck = false;
   });
 }
@@ -1538,16 +1557,22 @@ async function askToInstall(manual = false) {
   const today = models.koreaDate();
   if (!manual && settings.updateLater?.version === updateInfo.version && settings.updateLater?.date === today) return;
   if (!manual && updateBusy()) return; // 30분마다 다시 봅니다.
-  askOpen = true;
-  const { response } = await dialog.showMessageBox({
-    type:'info', title, buttons:['설치', '나중에'], defaultId:0, cancelId:1, noLink:true,
-    message:`새 버전 ${updateInfo.version}이 있어요. 설치할까요?`,
-    detail:`${updateInfo.notes ? `• ${updateInfo.notes}\n\n` : ''}설치를 누르면 1~2분 동안 받은 뒤 수업서랍이 저절로 다시 켜져요. (지금 버전 ${app.getVersion()})`
-  });
-  askOpen = false;
-  if (response !== 0) { updateSettings({updateLater:{version:updateInfo.version, date:today}}); return; }
+  if (!manual && Date.now() < updateAskAfter) return;
+  // 윈도우 경고음이 나는 알림 창 대신, 로고 옆 말풍선으로 묻습니다(부드러운 알림음).
+  if (mode === 'bubble') hidePanel();
+  showPanel('bubble', '', { update:true });
+}
+let updateAskAfter = 0;
+async function installUpdate() {
+  if (updateInfo.status !== 'available') return;
+  hidePanel();
   updateInfo = { ...updateInfo, status:'downloading', percent:0 };
+  showPanel('bubble', `새 버전 ${updateInfo.version}을 받고 있어요. 다 받으면 저절로 다시 켜져요.`);
   try { await autoUpdater.downloadUpdate(); } catch (error) { log.warn('download failed:', error.message); }
+}
+function laterUpdate() {
+  if (updateInfo.version) updateSettings({updateLater:{version:updateInfo.version, date:models.koreaDate()}});
+  hidePanel();
 }
 
 function applyUpdateNow() {
@@ -1598,7 +1623,7 @@ async function runUpdateCheck(manual = false) {
   if (autoUpdater) {
     if (updateInfo.status === 'ready') { applyUpdateNow(); return; }
     if (updateInfo.status === 'downloading') {
-      if (manual) dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
+      if (manual) dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
       return;
     }
     if (updateInfo.status === 'available') { askToInstall(manual); return; }
@@ -1610,7 +1635,7 @@ async function runUpdateCheck(manual = false) {
   const fallbackPage = packageInfo.chamssaem?.downloadPage ?? 'https://chamssaem.com/';
   if (!url) {
     if (manual) {
-      const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['배포 페이지 열기','닫기'], defaultId:0, cancelId:1,
+      const { response } = await dialog.showMessageBox({ type:'none', title, buttons:['배포 페이지 열기','닫기'], defaultId:0, cancelId:1,
         message:'자동 업데이트 확인이 설정되지 않은 버전이에요.', detail:`지금 버전: ${app.getVersion()}\n배포 페이지에서 최신 버전을 확인해 주세요.` });
       if (response === 0) shell.openExternal(fallbackPage).catch(() => {});
     }
@@ -1627,7 +1652,7 @@ async function runUpdateCheck(manual = false) {
         if (!quietActive()) showPanel('bubble',`새 버전 ${result.version}이 나왔어요 · 로고 오른쪽 클릭 → 업데이트 확인`);
       }
     } else if (manual) {
-      dialog.showMessageBox({ type:'info', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
+      dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
     }
   } catch (error) {
     updateInfo = { status:'error', error:error.message };
@@ -1638,7 +1663,7 @@ async function runUpdateCheck(manual = false) {
 
 async function openUpdatePage() {
   if (updateInfo.status !== 'available') return;
-  const { response } = await dialog.showMessageBox({ type:'info', title, buttons:['내려받기 페이지 열기','나중에'], defaultId:0, cancelId:1,
+  const { response } = await dialog.showMessageBox({ type:'none', title, buttons:['내려받기 페이지 열기','나중에'], defaultId:0, cancelId:1,
     message:`새 버전 ${updateInfo.version}이 나왔어요.`, detail:[`지금 버전: ${app.getVersion()}`, updateInfo.notes].filter(Boolean).join('\n') });
   if (response === 0 && updateInfo.url) shell.openExternal(updateInfo.url).catch((error) => log.warn('open failed', error.message));
 }
@@ -1690,7 +1715,8 @@ function makePanel() {
   panel = new BrowserWindow({
     title, width:420, height:480, icon:logoIcon(theme()), show:false, frame:false, transparent:true,
     skipTaskbar:true, alwaysOnTop:settings.onTop, resizable:false, minimizable:false, maximizable:false, fullscreenable:false,
-    webPreferences:webWindowOptions(path.join(__dirname,'panel-preload.cjs'))
+    // 말풍선 알림음은 누르지 않아도 소리가 나야 해서 자동 재생을 허용합니다(이 창만).
+    webPreferences:{ ...webWindowOptions(path.join(__dirname,'panel-preload.cjs')), autoplayPolicy:'no-user-gesture-required' }
   });
   localWindow(panel);
   reviveOnCrash(panel, 'panel', () => { mode = ''; makePanel(); });
@@ -1758,6 +1784,8 @@ function makePanel() {
       if (upcoming) { group = 'date'; lessonDate = upcoming.iso === models.koreaDate() ? '' : upcoming.iso; showPanel('list'); }
     }
     if (action === 'settings') { hidePanel(); openSettings(); }
+    if (action === 'update-install' && bubbleUpdate) installUpdate();
+    if (action === 'update-later' && bubbleUpdate) laterUpdate();
     // 7번: 오늘(또는 고른 날) 바구니 자료를 QR 한 화면에
     if (action === 'shareBasket') {
       const day = typeof id === 'string' && models.validLessonDate(id) ? id : models.koreaDate();
@@ -2018,13 +2046,15 @@ function startApp() {
     // 켜지자마자(윈도우 시작 후 잠시 뒤) 오늘의 첫 말풍선: 선생님의 한 마디
     setTimeout(() => { if (!mode) notifyToday(); }, 3500 + loginDelay);
     setTimeout(() => runUpdateCheck(false), 20000 + loginDelay);
-    // 받아 둔 업데이트가 있으면 30분마다 쓰지 않는 때인지 봅니다.
-    const idleTimer = setInterval(installWhenIdle, 30 * 60 * 1000);
+    // 새 버전을 찾았는데 영상·수업 중이라 못 물었으면 2분마다 한가한 때인지 봅니다.
+    const idleTimer = setInterval(installWhenIdle, 2 * 60 * 1000);
     app.once('will-quit', () => clearInterval(idleTimer));
     setTimeout(refreshWeather, 3000 + loginDelay);
     const weatherTimer = setInterval(refreshWeather, 60 * 60 * 1000);
     app.once('will-quit', () => clearInterval(weatherTimer));
-    const updateTimer = setInterval(() => runUpdateCheck(false), 24 * 60 * 60 * 1000);
+    // GitHub에 새 버전이 올라오면 바로 알 수 있게 10분마다, 그리고 절전·잠금에서 돌아올 때 확인합니다.
+    const updateTimer = setInterval(() => runUpdateCheck(false), 10 * 60 * 1000);
+    for (const name of ['resume', 'unlock-screen']) powerMonitor.on(name, () => setTimeout(() => runUpdateCheck(false), 15000));
     app.once('will-quit',() => { clearInterval(timer); clearInterval(updateTimer); globalShortcut.unregisterAll(); });
   }).catch((error) => {
     log.error('startup failed', error);
