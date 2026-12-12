@@ -15,6 +15,8 @@ const publicFiles = new Map([
   ['/blog-categories.js', ['blog-categories.js', 'text/javascript; charset=utf-8']],
   ['/recommend.js', ['recommend.js', 'text/javascript; charset=utf-8']],
   ['/assets/logo.png', ['assets/logo.png', 'image/png']],
+  ['/colors.css', ['colors.css', 'text/css; charset=utf-8']],
+  ['/assets/santa-hat.svg', ['assets/santa-hat.svg', 'image/svg+xml']],
   ['/fonts/PretendardVariable.woff2', ['fonts/PretendardVariable.woff2', 'font/woff2']]
 ]);
 const policy = [

@@ -5,17 +5,18 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
 <title>수업서랍 설정</title>
 <link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="colors.css">
 <script defer src="settings.js"></script>
 </head>
-<body>
+<body class="decor">
 <main>
-  <header><img src="assets/logo.png" alt="" class="logo"><div><h1>설정</h1><p class="sub">바꾸면 바로 적용돼요.</p></div></header>
+  <header><img src="assets/logo.png" alt="" class="logo"><div><h1>설정</h1><p class="sub">바꾼 뒤 아래 '저장'을 눌러야 적용돼요.</p></div></header>
 
   <section aria-labelledby="s-class">
     <h2 id="s-class">수업</h2>
     <div class="row"><label for="myGrade">내 학년</label>
-      <select id="myGrade" data-key="myGrade" data-number><option value="0">정하지 않음</option><option value="10">유치원</option><option value="1">초등 1학년</option><option value="2">초등 2학년</option><option value="3">초등 3학년</option><option value="4">초등 4학년</option><option value="5">초등 5학년</option><option value="6">초등 6학년</option><option value="11">중등</option><option value="12">고등</option></select></div>
-    <p class="hint">고른 학교급·학년 자료가 먼저 나와요. 유치원은 곰곰놀이터, 중등은 참고서 자료가 맨 앞에 와요.</p>
+      <select id="myGrade" data-key="myGrade" data-number><option value="0">정하지 않음</option><option value="10">유치원</option><option value="1">초등 1학년</option><option value="2">초등 2학년</option><option value="3">초등 3학년</option><option value="4">초등 4학년</option><option value="5">초등 5학년</option><option value="6">초등 6학년</option><option value="11">중고등</option></select></div>
+    <p class="hint">고른 학교급·학년 자료가 먼저 나와요. 유치원은 곰곰놀이터, 중고등은 참고서 자료가 맨 앞에 와요.</p>
     <div class="row"><label for="alertMode">아침 말풍선</label>
       <select id="alertMode" data-key="alertMode"><option value="daily">하루 한 번 (아침)</option><option value="off">띄우지 않기</option></select></div>
     <p class="hint">오늘 바구니 · 아침 노래 · 이번 주 꾸러미 · 새 영상 중 하나만 알려 줘요.</p>
@@ -57,6 +58,8 @@
 
   <section aria-labelledby="s-screen">
     <h2 id="s-screen">화면</h2>
+    <div class="row"><label for="colorTheme">테마 색</label><select id="colorTheme" data-key="colorTheme"></select></div>
+    <p class="hint">크리스마스 테마는 꼬마전구·산타 모자·눈이 함께 나와요.</p>
     <div class="row"><label for="fontScale">글자 크기</label><select id="fontScale" data-key="fontScale" data-number></select></div>
     <div class="row"><label for="size">로고 크기</label>
       <select id="size" data-key="size"><option value="small">작게</option><option value="normal">보통</option><option value="large">크게</option></select></div>
@@ -96,5 +99,10 @@
     <p class="version" id="version"></p>
   </section>
 </main>
+<footer id="save-bar" class="save-bar">
+  <span id="save-state" aria-live="polite"></span>
+  <button type="button" id="revert" class="quiet">되돌리기</button>
+  <button type="button" id="save" class="save" disabled>저장</button>
+</footer>
 </body>
 </html>

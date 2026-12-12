@@ -1,6 +1,55 @@
-// 설정 창: 값을 바꾸면 그 자리에서 바로 적용합니다(저장 단추 없음).
+// 설정 창: 바꾼 값은 '저장'을 눌러야 적용합니다. 바뀐 것이 있을 때만 저장 단추가 켜집니다.
+// (지역 고르기·눈 미리 보기·로고 숨기기 같은 단추는 누르면 바로 움직입니다.)
 const el = (id) => document.getElementById(id);
 const fields = [...document.querySelectorAll('[data-key]')];
+
+let saved = null;          // 앱에 저장된 설정(마지막으로 받은 상태)
+const draft = new Map();   // 저장하지 않은 바뀐 값: key → value ('categoryPref:이름' → 'first'|'hide'|'normal')
+const label = (shortcut) => String(shortcut).replace(/Control/g, 'Ctrl');
+
+function savedValue(key) {
+  if (key.startsWith('categoryPref:')) return saved.categoryPrefs[key.slice(13)] ?? 'normal';
+  if (key === 'menuLayout') return saved.menuLayout.map(({ id, show }) => `${show ? '' : '-'}${id}`).join(',');
+  if (key === 'shortcut') return saved.shortcut;
+  return saved.values[key];
+}
+function stage(key, value) {
+  if (!saved) return;
+  if (key === 'shortcut' && value === 'reset') value = 'Control+Alt+K';
+  const same = key === 'shortcut' ? label(value) === saved.shortcut : String(savedValue(key)) === String(value);
+  if (same) draft.delete(key); else draft.set(key, value);
+  apply(saved, true);
+}
+
+// 교시 시간표 한 줄(저장 전에도 바로 보이게 창에서 계산)
+function periodsText(v) {
+  const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  let at = v.classStart;
+  let lunch = '';
+  for (let period = 1; period <= v.classCount; period++) {
+    const end = at + v.classLength;
+    if (period === v.lunchAfter && period < v.classCount) lunch = ` · 점심 ${clock(end)}~${clock(end + v.lunchLength)}`;
+    if (period === v.classCount) return `1교시 ${clock(v.classStart)}${lunch} · ${v.classCount}교시 끝 ${clock(end)}`;
+    at = end + (period === v.lunchAfter ? v.lunchLength : v.classRest);
+  }
+  return '';
+}
+
+// 저장한 상태 + 아직 저장하지 않은 값
+function merged(state) {
+  const out = { ...state, values:{ ...state.values }, categoryPrefs:{ ...state.categoryPrefs } };
+  for (const [key, value] of draft) {
+    if (key.startsWith('categoryPref:')) {
+      if (value === 'normal') delete out.categoryPrefs[key.slice(13)]; else out.categoryPrefs[key.slice(13)] = value;
+    } else if (key === 'menuLayout') {
+      out.menuLayout = value.split(',').map((token) => ({ id:token.replace(/^-/, ''), show:!token.startsWith('-') }));
+    } else if (key === 'shortcut') out.shortcut = label(value);
+    else out.values[key] = value;
+  }
+  out.periods = periodsText(out.values);
+  if (draft.size) out.shortcutError = '';
+  return out;
+}
 
 function fill(select, pairs) {
   if (select.options.length === pairs.length) return;
@@ -20,7 +69,7 @@ function needs(rule, values) {
 let layout = [];
 function sendLayout(next) {
   layout = next;
-  window.lessonSettings.set('menuLayout', next.map(({ id, show }) => `${show ? '' : '-'}${id}`).join(','));
+  stage('menuLayout', next.map(({ id, show }) => `${show ? '' : '-'}${id}`).join(','));
 }
 function renderLayout(state) {
   layout = state.menuLayout;
@@ -73,7 +122,7 @@ function renderCategories(state) {
     button.setAttribute('aria-label', `${name}: ${prefLabels[pref] ?? '보통'}`);
     button.addEventListener('click', () => {
       const next = pref === 'normal' ? 'first' : pref === 'first' ? 'hide' : 'normal';
-      window.lessonSettings.set('categoryPref', `${name}|${next}`);
+      stage(`categoryPref:${name}`, next);
     });
     return button;
   }));
@@ -109,12 +158,15 @@ window.addEventListener('keydown', (event) => {
   const mods = [event.ctrlKey && 'Control', event.altKey && 'Alt', event.shiftKey && 'Shift'].filter(Boolean);
   capturing = false;
   el('shortcut-button').classList.remove('capturing');
-  window.lessonSettings.set('shortcut', [...mods, key].join('+'));
+  stage('shortcut', [...mods, key].join('+'));
 }, true);
-el('shortcut-reset').addEventListener('click', () => window.lessonSettings.set('shortcut', 'reset'));
+el('shortcut-reset').addEventListener('click', () => stage('shortcut', 'reset'));
 
-function apply(state) {
-  if (!state) return;
+function apply(incoming, local = false) {
+  if (!incoming) return;
+  if (!local) saved = incoming;
+  const state = merged(saved);
+  renderSaveBar();
   document.documentElement.dataset.theme = state.theme;
   fill(el('morningSong'), [['off', '끄기'], ...state.options.morningTimes]);
   fill(el('quietStart'), state.options.quietStarts);
@@ -122,6 +174,7 @@ function apply(state) {
   fill(el('fontScale'), state.options.fontScales);
   for (const key of ['classStart', 'classLength', 'classRest', 'lunchAfter', 'lunchLength', 'classCount']) fill(el(key), state.options[key]);
   fill(el('startView'), state.options.startViews);
+  fill(el('colorTheme'), state.options.colorThemes);
   for (const field of fields) {
     const value = state.values[field.dataset.key];
     if (field.type === 'checkbox') field.checked = Boolean(value);
@@ -147,12 +200,37 @@ for (const field of fields) {
     let value = field.type === 'checkbox' ? field.checked : field.value;
     if ('number' in field.dataset) value = Number(value);
     if (field.dataset.numberOr && value !== field.dataset.numberOr) value = Number(value);
-    window.lessonSettings.set(field.dataset.key, value);
+    stage(field.dataset.key, value);
   });
 }
 for (const button of document.querySelectorAll('[data-action]')) {
   button.addEventListener('click', () => window.lessonSettings.action(button.dataset.action));
 }
-window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !capturing) window.close(); });
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !capturing) window.close();
+  if (event.key === 's' && event.ctrlKey && draft.size) { event.preventDefault(); save(); }
+});
+
+// 저장 · 되돌리기
+function renderSaveBar() {
+  el('save').disabled = draft.size === 0;
+  el('revert').disabled = draft.size === 0;
+  el('save-state').textContent = draft.size ? `바뀐 설정 ${draft.size}개 · 저장해야 적용돼요` : '저장된 설정이에요';
+  el('save-bar').classList.toggle('dirty', draft.size > 0);
+}
+function save() {
+  const changes = [...draft];
+  draft.clear();
+  for (const [key, value] of changes) {
+    if (key.startsWith('categoryPref:')) window.lessonSettings.set('categoryPref', `${key.slice(13)}|${value}`);
+    else window.lessonSettings.set(key, value);
+  }
+  apply(saved, true);
+  el('save-state').textContent = '저장했어요';
+}
+el('save').addEventListener('click', save);
+el('revert').addEventListener('click', () => { draft.clear(); apply(saved, true); });
+// 저장하지 않고 닫으려 하면 물어봅니다(앱이 '저장하지 않고 닫기 / 계속 고치기' 창을 띄움).
+window.addEventListener('beforeunload', (event) => { if (draft.size) { event.preventDefault(); event.returnValue = false; } });
 window.lessonSettings.changed(apply);
 window.lessonSettings.state().then(apply);

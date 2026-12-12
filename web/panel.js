@@ -6,19 +6,19 @@ const labels = new Map(tabs.map((button) => [button,button.textContent.trim()]))
 const list = el('list');
 const query = el('search');
 const grade = el('grade');
-// 내 학년 번호: 1~6 초등, 10 유치원, 11 중등, 12 고등
-const levelCodes = { 10:'유치원', 11:'중등', 12:'고등' };
+// 내 학년 번호: 1~6 초등, 10 유치원, 11 중고등
+const levelCodes = { 10:'유치원', 11:'중고등' };
 const gradeName = (code) => levelCodes[code] ?? (code ? `${code}학년` : '');
-// 학교급마다 먼저 보여 줄 블로그 분류(유치원 → 곰곰놀이터, 중등 → 참고서)
-const levelHome = { 유치원:'곰곰놀이터', 중등:'참고서' };
+// 학교급마다 먼저 보여 줄 블로그 분류(유치원 → 곰곰놀이터, 중고등 → 참고서)
+const levelHome = { 유치원:'곰곰놀이터', 중고등:'참고서' };
 function levelMatch(item, choice) {
   return Boolean(item.levels?.includes(choice)) || (levelHome[choice] !== undefined && item.blogCategory === levelHome[choice]);
 }
 function gradeFits(item, choice) {
   if (!choice) return true;
-  // 유치원·중등·고등: 그 학교급 자료 + 학교급·학년이 따로 없는 자료(초등 학년이 정해진 자료는 뺌)
-  if (/^(유치원|중등|고등)$/.test(choice)) return levelMatch(item, choice) || (!item.levels?.length && !item.grades?.length);
-  // 초등 학년: 유치원·중등·고등만을 위한 자료는 빼고, 학년이 정해진 자료는 그 학년만
+  // 유치원·중고등: 그 학교급 자료 + 학교급·학년이 따로 없는 자료(초등 학년이 정해진 자료는 뺌)
+  if (/^(유치원|중고등)$/.test(choice)) return levelMatch(item, choice) || (!item.levels?.length && !item.grades?.length);
+  // 초등 학년: 유치원·중고등만을 위한 자료는 빼고, 학년이 정해진 자료는 그 학년만
   if (item.levels?.length && !item.levels.includes('초등')) return false;
   const number = parseInt(choice, 10);
   return !item.grades?.length || item.grades.length >= 6 || item.grades.includes(number);
@@ -384,8 +384,8 @@ function renderList() {
     const title = normalize(item.title);
     const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,...(item.hashtags ?? []),item.origin,
       ...(item.aliases ?? []),...(item.levels ?? []),...(item.grades ?? []).map((value) => `${value}학년`)].filter(Boolean).join(' '));
-    // 유치원을 고르면 곰곰놀이터, 중등을 고르면 참고서 글이 맨 앞
-    const home = /^(유치원|중등|고등)$/.test(gradeChoice) && levelMatch(item, gradeChoice) ? 50 : 0;
+    // 유치원을 고르면 곰곰놀이터, 중고등을 고르면 참고서 글이 맨 앞
+    const home = /^(유치원|중고등)$/.test(gradeChoice) && levelMatch(item, gradeChoice) ? 50 : 0;
     const score = home + words.reduce((sum,word) => sum + (title.includes(word) ? 2 : 0),0);
     return {item,searchText,score};
   });
@@ -561,7 +561,7 @@ function renderBubble(previous, newSession) {
   greet.classList.toggle('word-bubble', Boolean(view.word));
   if (view.word) {
     greet.replaceChildren(textNode('small','선생님의 한 마디','word-cap'), document.createTextNode(view.word.text));
-  } else greet.textContent = view.snow ? `${view.greeting} 밖에 눈이 와요!` : view.greeting;
+  } else greet.textContent = view.snowDay ? `${view.greeting} 밖에 눈이 와요!` : view.greeting;
   el('b-line').textContent = view.notice || (pick ? phrase(pick) : view.word ? `${view.greeting} 오늘 쓸 자료를 찾아볼까요?` : '오늘 쓸 자료를 찾아볼까요?');
   if (view.chime && view.chime !== chimedSession) { chimedSession = view.chime; playChime(); }
   // 새 버전 말풍선: 설치 · 나중에
@@ -646,7 +646,7 @@ function applyView(next) {
   }
   // 시안 ②: 메뉴 첫 말풍선과 날씨
   el('greet-row').hidden = !menu;
-  el('greet-text').textContent = view.snow ? '눈 오는 날이네요! 무엇을 찾아 드릴까요?' : '무엇을 찾아 드릴까요?';
+  el('greet-text').textContent = view.snowDay ? '눈 오는 날이네요! 무엇을 찾아 드릴까요?' : '무엇을 찾아 드릴까요?';
   el('weather').hidden = !view.weather;
   el('weather').textContent = view.weather?.text ?? '';
   el('snow').hidden = !view.snow;

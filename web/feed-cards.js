@@ -28,11 +28,10 @@ const subjects = [
 ];
 const activity = /수업|교육|활동|활동지|만들기|자료|워크북|학습지|꾸미기|도안|그리기|관찰|실험/;
 
-// 학교급: 유치원·중등·고등 자료를 가려냅니다(초등은 따로 적지 않음). '중학년'(초등 3·4학년)은 중등이 아닙니다.
+// 학교급: 유치원·중고등 자료를 가려냅니다(초등은 따로 적지 않음). '중학년'(초등 3·4학년)은 중등이 아닙니다.
 const levelPatterns = [
   ['유치원', /유치원|누리과정|유아\s*(?:교육|놀이|활동|반)|만\s*[345]\s*세/],
-  ['중등', /중학교|중학생|중등|중\s*[123]\s*(?:학년|국어|수학|영어|과학|사회)|자유학기/],
-  ['고등', /고등학교|고등학생|고교|고\s*[123]\s*(?:학년|국어|수학|영어)|수능/]
+  ['중고등', /중학교|중학생|중등|중\s*[123]\s*(?:학년|국어|수학|영어|과학|사회)|자유학기|고등학교|고등학생|고교|고\s*[123]\s*(?:학년|국어|수학|영어)|수능/]
 ];
 export function schoolLevels(text, note = '') {
   const levels = levelPatterns.filter(([name, pattern]) => note === name || pattern.test(text)).map(([name]) => name);
@@ -99,7 +98,8 @@ function withBlogCategory(classified, cat, fields) {
   if (cat.subject && (!out.subject || out.subject === '통합')) out.subject = cat.subject;
   if (cat.grades.length && !out.grades?.length) out.grades = cat.grades;
   if (cat.note && !out.audience) out.audience = cat.note;
-  if (['유치원', '중등'].includes(cat.note) && !out.levels?.includes(cat.note)) out.levels = [cat.note, ...(out.levels ?? []).filter((level) => level !== '초등')];
+  const level = { 유치원:'유치원', 중등:'중고등' }[cat.note];
+  if (level && !out.levels?.includes(level)) out.levels = [level, ...(out.levels ?? []).filter((item) => item !== '초등')];
   return out;
 }
 

@@ -7,17 +7,17 @@
 html, body { height: 100%; }
 body { margin: 0; font: 16px 'Pretendard Variable', Pretendard, 'Malgun Gothic', 'Noto Sans CJK KR', system-ui, sans-serif; color: #18241f; background: #fff; }
 main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 3vh 5vw; text-align: center; }
-.eyebrow { margin: 0; color: #1a5944; font-weight: 800; font-size: clamp(14px, 2.4vh, 22px); }
+.eyebrow { margin: 0; color: var(--accent, #1a5944); font-weight: 800; font-size: clamp(14px, 2.4vh, 22px); }
 h1 { margin: 0; font-size: clamp(18px, 3.6vh, 40px); line-height: 1.3; max-width: 30ch; }
 #qr { width: min(80vw, 58vh); aspect-ratio: 1; image-rendering: pixelated; }
 .url { margin: 0; font-size: clamp(12px, 2vh, 18px); color: #50645b; word-break: break-all; user-select: text; max-width: 60ch; }
 .actions { display: flex; gap: 8px; }
 button { font: inherit; font-size: 14px; font-weight: 700; padding: 8px 16px; border-radius: 8px; border: 1px solid #dae5dd; background: #fff; color: #18241f; cursor: pointer; }
 button:hover { background: #eff5ef; }
-.primary { background: #1a5944; color: #fff; border-color: #1a5944; }
+.primary { background: var(--accent, #1a5944); color: #fff; border-color: var(--accent, #1a5944); }
 .primary:hover { background: #154a39; }
-.note { margin: 0; min-height: 1.2em; font-size: 13px; color: #1a5944; }
-:focus-visible { outline: 3px solid #1a5944; outline-offset: 2px; }
+.note { margin: 0; min-height: 1.2em; font-size: 13px; color: var(--accent, #1a5944); }
+:focus-visible { outline: 3px solid var(--accent, #1a5944); outline-offset: 2px; }
 
 /* 7번: QR 모아 보기 */
 .many { display: grid; grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr)); gap: 18px; width: 100%; margin: 10px 0 14px; }

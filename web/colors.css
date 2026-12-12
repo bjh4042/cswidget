@@ -1,0 +1,41 @@
+/* 테마 색(설정 → 화면 → 테마 색). 창마다 <html data-color="…">를 붙이면 강조색이 바뀝니다.
+   초록(기본)은 각 창의 원래 색을 그대로 씁니다. */
+:root[data-color=blue]   { --accent:#1f4f98; --accent-fg:#fff; --accent-soft:#e1ebfa; --green:#1f4f98; --blog-fg:#1f4f98; --blog-bg:#e1ebfa; }
+:root[data-color=purple] { --accent:#5a3ea3; --accent-fg:#fff; --accent-soft:#ece5fb; --green:#5a3ea3; --blog-fg:#5a3ea3; --blog-bg:#ece5fb; }
+:root[data-color=orange] { --accent:#b4530f; --accent-fg:#fff; --accent-soft:#fbe9da; --green:#b4530f; --blog-fg:#b4530f; --blog-bg:#fbe9da; }
+:root[data-color=pink]   { --accent:#b03a6a; --accent-fg:#fff; --accent-soft:#fbe3ee; --green:#b03a6a; --blog-fg:#b03a6a; --blog-bg:#fbe3ee; }
+:root[data-color=gray]   { --accent:#33403b; --accent-fg:#fff; --accent-soft:#e8ecea; --green:#33403b; --blog-fg:#33403b; --blog-bg:#e8ecea; }
+:root[data-color=christmas] { --accent:#b3202f; --accent-fg:#fff; --accent-soft:#fbe4e4; --green:#b3202f; --blog-fg:#1f6b45; --blog-bg:#dcefe3; }
+
+:root[data-color=blue][data-theme=dark]      { --accent:#9cc2ff; --accent-fg:#0b1a33; --accent-soft:#22304a; --blog-fg:#c4d9ff; --blog-bg:#26364f; }
+:root[data-color=purple][data-theme=dark]    { --accent:#cbb8ff; --accent-fg:#1d1238; --accent-soft:#2e2547; --blog-fg:#d9cbff; --blog-bg:#372d52; }
+:root[data-color=orange][data-theme=dark]    { --accent:#ffb27a; --accent-fg:#3a1c05; --accent-soft:#43301f; --blog-fg:#ffd2ad; --blog-bg:#4a3322; }
+:root[data-color=pink][data-theme=dark]      { --accent:#ff9cc6; --accent-fg:#3a0c20; --accent-soft:#45243a; --blog-fg:#ffc6de; --blog-bg:#4b2a3d; }
+:root[data-color=gray][data-theme=dark]      { --accent:#d6dedb; --accent-fg:#161c1a; --accent-soft:#2c3330; --blog-fg:#e2e8e5; --blog-bg:#333b38; }
+:root[data-color=christmas][data-theme=dark] { --accent:#ff8a8a; --accent-fg:#3a0a0f; --accent-soft:#4a2024; --blog-fg:#bfeed6; --blog-bg:#24453a; }
+
+/* ── 크리스마스 테마 꾸밈 ── */
+/* 메뉴·설정 창 맨 위에 반짝이는 꼬마전구 줄 */
+:root[data-color=christmas] .body::after,
+:root[data-color=christmas] body.decor::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 14px; pointer-events: none; z-index: 3;
+  background:
+    radial-gradient(circle at 50% 70%, #e23b3b 0 3.2px, transparent 4.2px) 0 0 / 48px 14px repeat-x,
+    radial-gradient(circle at 50% 70%, #f3c63f 0 3.2px, transparent 4.2px) 12px 0 / 48px 14px repeat-x,
+    radial-gradient(circle at 50% 70%, #2f9e5b 0 3.2px, transparent 4.2px) 24px 0 / 48px 14px repeat-x,
+    radial-gradient(circle at 50% 70%, #3d7de0 0 3.2px, transparent 4.2px) 36px 0 / 48px 14px repeat-x,
+    linear-gradient(#5a6b62, #5a6b62) 0 6px / 100% 1px no-repeat;
+}
+:root[data-color=christmas] body.decor { position: relative; }
+:root[data-color=christmas] body.decor::before { position: fixed; height: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-color=christmas] .body::after, :root[data-color=christmas] body.decor::before { animation: twinkle 2.4s ease-in-out infinite; }
+  @keyframes twinkle { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.45) saturate(1.2); } }
+}
+/* 로고에 산타 모자 */
+:root[data-color=christmas] #badge::after {
+  content: ''; position: absolute; top: -1%; left: 0; width: 52%; height: 52%; pointer-events: none;
+  background: url('assets/santa-hat.svg') center / contain no-repeat; transform: rotate(-16deg);
+}
+/* 오른쪽에 붙이면 새 자료 점이 왼쪽으로 가므로 모자는 오른쪽 */
+:root[data-color=christmas][data-dock=right] #badge::after { left: auto; right: 0; transform: scaleX(-1) rotate(-16deg); }

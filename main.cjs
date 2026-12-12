@@ -33,6 +33,17 @@ const classModeShortcut = 'Control+Alt+H';
 const defaultShortcut = 'Control+Alt+K';
 let searchShortcut = defaultShortcut;
 const custom = require('./customize.cjs');
+// 테마 색(설정 → 화면). 모든 창의 <html data-color>에 붙여 colors.css가 강조색을 바꿉니다.
+const colorThemes = [['green','초록 (기본)'],['blue','파랑'],['purple','보라'],['orange','주황'],['pink','분홍'],['gray','먹색'],['christmas','크리스마스 🎄']];
+function applyColor(win) {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  const color = JSON.stringify(settings.colorTheme || 'green');
+  win.webContents.executeJavaScript(`document.documentElement.dataset.color = ${color}`).catch(() => {});
+}
+function applyColorAll() {
+  for (const win of BrowserWindow.getAllWindows()) applyColor(win);
+  drawPanel();
+}
 const fontScales = [[0.9,'작게'],[1,'보통'],[1.15,'크게'],[1.3,'아주 크게']];
 const morningTimes = [510, 520, 530, 540];
 const quietStarts = [510, 520, 540];
@@ -42,7 +53,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
   region:null, snowEffect:true, acrylic:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
-  chime:true, quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
+  chime:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
 let mode = '';
@@ -389,6 +400,7 @@ function currentPick(view) {
 // 시안 ①: 시간대에 맞는 첫인사
 function greeting() {
   const minute = koreaMinutes();
+  if (settings.colorTheme === 'christmas' && ['12-24','12-25'].includes(models.koreaDate().slice(5))) return '메리 크리스마스, 선생님!';
   if (minute < 11 * 60) return '좋은 아침이에요, 선생님!';
   if (minute < 17 * 60) return '오후도 힘내세요, 선생님!';
   return '오늘도 수고 많으셨어요, 선생님!';
@@ -397,6 +409,8 @@ function greeting() {
 // 날씨: 지역을 고른 경우에만 받아 오고, 눈이 오면 대화창에 눈을 내립니다.
 function snowActive() {
   if (Date.now() < snowPreviewUntil) return true;
+  // 크리스마스 테마는 날씨와 관계없이 메뉴에 눈이 내려요(눈 효과를 끄면 안 내림).
+  if (settings.colorTheme === 'christmas' && settings.snowEffect) return true;
   return Boolean(settings.snowEffect && weatherInfo?.snowing && Date.now() - weatherInfo.checked < 3 * 60 * 60 * 1000);
 }
 
@@ -449,7 +463,7 @@ function applyPanelMaterial(bounds) {
 }
 
 // 6번: '수업 시간엔 조용히' — 교시 시간표(쉬는 시간·점심엔 알림) 또는 예전처럼 한 구간
-const gradeLabel = (code) => ({ 10:'유치원', 11:'중등', 12:'고등' })[code] ?? (code ? `${code}학년` : '');
+const gradeLabel = (code) => ({ 10:'유치원', 11:'중고등' })[code] ?? (code ? `${code}학년` : '');
 function quietActive() {
   if (!settings.quiet) return false;
   if (settings.quietKind === 'periods') return Boolean(custom.classNow(new Date(), settings.timetable));
@@ -481,7 +495,8 @@ function drawPanel() {
     theme:theme(), mode, group, session, focusRequest, side:placement.side, arrow:placement.arrow,
     myGrade:settings.myGrade, favoriteCount:settings.favorites.length,
     bubble:mode === 'bubble' ? { direction:placement.direction, align:placement.align, tail:placement.tail, tailAt:placement.tailAt } : null,
-    greeting:greeting(), weather:weatherView(), snow:snowActive(), acrylic:panelAcrylic,
+    greeting:greeting(), weather:weatherView(), snow:snowActive(),
+    snowDay:Boolean(weatherInfo?.snowing) || Date.now() < snowPreviewUntil, acrylic:panelAcrylic,
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
     categoryOrder:mode === 'list' && group === 'blog' ? custom.orderCategories(models.categoryOrder, settings.categoryPrefs) : [],
@@ -851,7 +866,7 @@ function openWelcome(only = '') {
   ipcMain.on('welcome:done', (event, choice) => {
     if (event.sender !== current.webContents || !choice || typeof choice !== 'object') return;
     finished = true;
-    const grade = [0,1,2,3,4,5,6,10,11,12].includes(choice.myGrade) ? choice.myGrade : 0;
+    const grade = [0,1,2,3,4,5,6,10,11].includes(choice.myGrade) ? choice.myGrade : 0;
     const scale = fontScales.some(([value]) => value === choice.fontScale) ? choice.fontScale : 1;
     if (choice.only === 'region') {
       if (choice.region === null || validRegion(choice.region)) updateSettings({ region:choice.region ?? null });
@@ -1236,7 +1251,7 @@ function settingsState() {
       startup:startup ? startup.registered && startup.approved : null,
       quietKind:settings.quietKind, classStart:settings.timetable.start, classLength:settings.timetable.length,
       classRest:settings.timetable.rest, lunchAfter:settings.timetable.lunchAfter, lunchLength:settings.timetable.lunch,
-      classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false
+      classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false, colorTheme:settings.colorTheme
     },
     options:{
       morningTimes:morningTimes.map((value) => [value, clockLabel(value)]), quietStarts:quietStarts.map((value) => [value, clockLabel(value)]),
@@ -1247,7 +1262,7 @@ function settingsState() {
       lunchAfter:custom.timetableChoices.lunchAfter.map((value) => [value, `${value}교시 뒤`]),
       lunchLength:custom.timetableChoices.lunch.map((value) => [value, `${value}분`]),
       classCount:custom.timetableChoices.count.map((value) => [value, `${value}교시`]),
-      startViews:custom.startViews, menuParts:custom.menuParts,
+      startViews:custom.startViews, menuParts:custom.menuParts, colorThemes,
       categories:(models?.categoryOrder ?? []).filter((name) => name !== '기타')
     },
     periods:custom.periodsLabel(settings.timetable),
@@ -1258,7 +1273,7 @@ function settingsState() {
 }
 
 const settingHandlers = {
-  myGrade:(value) => [0,1,2,3,4,5,6,10,11,12].includes(value) && updateSettings({myGrade:value}),
+  myGrade:(value) => [0,1,2,3,4,5,6,10,11].includes(value) && updateSettings({myGrade:value}),
   alertMode:(value) => ['daily','off'].includes(value) && updateSettings({alertMode:value}),
   morningSong:(value) => value === 'off' ? updateSettings({morningSong:{...settings.morningSong,enabled:false}})
     : morningTimes.includes(value) && updateSettings({morningSong:{enabled:true,time:value}}),
@@ -1290,6 +1305,7 @@ const settingHandlers = {
     updateSettings({categoryPrefs:next});
   },
   menuLayout:(value) => updateSettings({menuLayout:custom.menuLayoutText(custom.parseMenuLayout(value))}),
+  colorTheme:(value) => { if (!colorThemes.some(([id]) => id === value)) return; updateSettings({colorTheme:value}); applyColorAll(); },
   chime:(value) => { updateSettings({chime:value === true}); if (value === true) previewChime(); },
   startView:(value) => custom.startViews.some(([id]) => id === value) && updateSettings({startView:value}),
   shortcut:(value) => {
@@ -1351,6 +1367,12 @@ function openSettings() {
   const current = settingsWindow;
   current.once('ready-to-show', () => current.show());
   current.on('closed', () => { if (settingsWindow === current) settingsWindow = null; });
+  // 저장하지 않은 설정이 있으면 닫기 전에 묻습니다.
+  current.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(current, { type:'none', title, buttons:['저장하지 않고 닫기','계속 고치기'], defaultId:1, cancelId:1, noLink:true,
+      message:'저장하지 않은 설정이 있어요.', detail:"바꾼 설정을 적용하려면 '계속 고치기'를 누른 뒤 아래 '저장'을 눌러 주세요." });
+    if (choice === 0) event.preventDefault();
+  });
   loadPage(current, 'settings.html');
 }
 
@@ -1968,7 +1990,8 @@ function startApp() {
     if (!['system','light','dark'].includes(settings.theme)) settings.theme = 'system';
     if (!Array.isArray(settings.favorites)) settings.favorites = [];
     if (!Array.isArray(settings.trustedHosts)) settings.trustedHosts = [];
-    if (![0,1,2,3,4,5,6,10,11,12].includes(settings.myGrade)) settings.myGrade = 0;
+    if (settings.myGrade === 12) settings.myGrade = 11; // 1.3.2의 '고등'은 '중고등'으로
+    if (![0,1,2,3,4,5,6,10,11].includes(settings.myGrade)) settings.myGrade = 0;
     if (!quietStarts.includes(settings.quietStart)) settings.quietStart = 540;
     if (!quietEnds.includes(settings.quietEnd)) settings.quietEnd = 870;
     settings.hideBadgeInQuiet = settings.hideBadgeInQuiet === true;
@@ -1980,6 +2003,8 @@ function startApp() {
     settings.menuLayout = custom.menuLayoutText(custom.parseMenuLayout(settings.menuLayout));
     if (!custom.startViews.some(([id]) => id === settings.startView)) settings.startView = 'menu';
     if (!custom.validShortcut(settings.shortcut)) settings.shortcut = defaultShortcut;
+    if (!colorThemes.some(([id]) => id === settings.colorTheme)) settings.colorTheme = 'green';
+    app.on('browser-window-created', (_event, win) => win.webContents.on('dom-ready', () => applyColor(win)));
     if (!['same','other'].includes(settings.playerDisplay)) settings.playerDisplay = 'same';
     if (!['left','right',null].includes(settings.dock)) settings.dock = null;
     settings.dockEdges = settings.dockEdges !== false;
