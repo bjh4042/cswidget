@@ -21,9 +21,36 @@
     <p class="hint">오늘 바구니 · 아침 노래 · 이번 주 꾸러미 · 새 영상 중 하나만 알려 줘요.</p>
     <div class="row"><label for="morningSong">아침 노래 (평일)</label><select id="morningSong" data-key="morningSong" data-number-or="off"></select></div>
     <div class="row"><label for="quiet">수업 시간엔 조용히</label><input type="checkbox" id="quiet" data-key="quiet" role="switch"></div>
-    <div class="row sub-row" data-needs="quiet"><label for="quietStart">시간</label>
+    <p class="hint" data-needs="!quiet">켜면 수업 중에는 말풍선을 띄우지 않고, 쉬는 시간에 알려 줘요.</p>
+    <div class="row sub-row" data-needs="quiet"><label for="quietKind">정하는 방법</label>
+      <select id="quietKind" data-key="quietKind"><option value="periods">교시 시간표 (쉬는 시간엔 알림)</option><option value="range">한 구간으로</option></select></div>
+    <div class="row sub-row" data-needs="quiet&amp;quietKind=periods"><label for="classStart">1교시 시작</label><select id="classStart" data-key="classStart" data-number></select></div>
+    <div class="row sub-row" data-needs="quiet&amp;quietKind=periods"><label for="classLength">수업 · 쉬는 시간</label>
+      <span class="pair"><select id="classLength" data-key="classLength" data-number></select><select id="classRest" data-key="classRest" data-number></select></span></div>
+    <div class="row sub-row" data-needs="quiet&amp;quietKind=periods"><label for="lunchAfter">점심시간</label>
+      <span class="pair"><select id="lunchAfter" data-key="lunchAfter" data-number></select><select id="lunchLength" data-key="lunchLength" data-number></select></span></div>
+    <div class="row sub-row" data-needs="quiet&amp;quietKind=periods"><label for="classCount">수업 끝</label><select id="classCount" data-key="classCount" data-number></select></div>
+    <p class="hint sub-hint" id="periods" data-needs="quiet&amp;quietKind=periods"></p>
+    <div class="row sub-row" data-needs="quiet&amp;quietKind=range"><label for="quietStart">시간</label>
       <span class="pair"><select id="quietStart" data-key="quietStart" data-number></select><span>~</span><select id="quietEnd" data-key="quietEnd" data-number></select></span></div>
     <div class="row sub-row" data-needs="quiet"><label for="hideBadgeInQuiet">그 시간엔 로고도 숨기기</label><input type="checkbox" id="hideBadgeInQuiet" data-key="hideBadgeInQuiet" role="switch"></div>
+  </section>
+
+  <section aria-labelledby="s-menu">
+    <h2 id="s-menu">메뉴</h2>
+    <div class="row"><label for="startView">로고를 누르면</label><select id="startView" data-key="startView"></select></div>
+    <div class="row"><span>메뉴에 보일 것</span></div>
+    <ol id="menu-layout" class="layout" aria-label="메뉴에 보일 것과 순서"></ol>
+    <p class="hint">켜고 끄거나 ↑↓로 순서를 바꾸면 메뉴에 바로 적용돼요.</p>
+    <div class="row"><span>수업서랍 여는 단축키</span>
+      <span class="pair"><button type="button" class="quiet key-button" id="shortcut-button" aria-describedby="shortcut-hint"></button><button type="button" class="link small" id="shortcut-reset">처음대로</button></span></div>
+    <p class="hint" id="shortcut-hint">단추를 누른 뒤 새 키를 눌러 주세요 (예: Ctrl+Alt+J). Esc는 취소.</p>
+  </section>
+
+  <section aria-labelledby="s-category">
+    <h2 id="s-category">좋아하는 분류</h2>
+    <p class="hint first-hint">누를 때마다 <b>보통 → ★ 먼저 → 숨기기</b>로 바뀌어요. ★ 분류는 추천 맨 앞에, 숨긴 분류는 추천·목록에서 빠져요.</p>
+    <div id="categories" class="categories" aria-label="블로그 분류"></div>
   </section>
 
   <section aria-labelledby="s-screen">
@@ -38,7 +65,7 @@
     <div class="row"><label for="dockEdges">화면 가장자리에 붙이기</label><input type="checkbox" id="dockEdges" data-key="dockEdges" role="switch"></div>
     <div class="row"><label for="onTop">항상 위에</label><input type="checkbox" id="onTop" data-key="onTop" role="switch"></div>
     <div class="row"><span>로고</span><button type="button" class="quiet" data-action="logo" id="logo-button">잠시 숨기기</button></div>
-    <p class="hint">숨긴 로고는 Ctrl+Alt+K를 누르면 다시 나와요.</p>
+    <p class="hint">숨긴 로고는 <span class="shortcut-text">Ctrl+Alt+K</span>를 누르면 다시 나와요.</p>
   </section>
 
   <section aria-labelledby="s-weather">

@@ -623,6 +623,8 @@ function applyView(next) {
     el('tour-next').textContent = view.tourStep === 2 ? '시작하기' : '다음';
   }
   el('snooze').hidden = !bubble;
+  applyMenuLayout(menu);
+  el('search-open').querySelector('kbd').textContent = view.shortcut || 'Ctrl+Alt+K';
   el('pick-next').hidden = (view.pickCount ?? 0) < 2;
   const section = sectionOf(view.group);
   for (const button of sectionButtons) button.setAttribute('aria-pressed',String(button.dataset.section === section));
@@ -734,6 +736,23 @@ function applyView(next) {
   } else if (menu && differentView) (choices.find((button) => button.dataset.group === previous?.group && previous?.mode === 'list') ?? choices[0]).focus();
   // 메뉴는 내용 높이를 재서 창 크기를 맞춥니다. 글꼴을 다 받은 뒤 한 번 더 잽니다.
   if (menu) measureMenu();
+}
+
+// 1.3 메뉴 순서·보이기(설정 → 메뉴): 한 마디 · 오늘 추천 · 알림 줄 · 큰 탭 · 검색창
+function applyMenuLayout(menu) {
+  const parts = { word:el('word'), today:el('today'), lines:el('info-lines'), tabs:document.querySelector('.big-tabs'), search:el('search-open') };
+  const layout = view.menuLayout ?? [];
+  layout.forEach(({ id, show }, index) => {
+    const node = parts[id];
+    if (!node) return;
+    node.style.order = String(10 + index * 2);
+    if (menu && !show) node.hidden = true;
+  });
+  // 처음 둘러보기는 오늘 추천 카드 바로 아래
+  const today = layout.findIndex(({ id }) => id === 'today');
+  el('tour').style.order = String(11 + Math.max(0, today) * 2);
+  if (menu) document.querySelector('.big-tabs').hidden = !(layout.find(({ id }) => id === 'tabs')?.show ?? true);
+  if (menu) el('search-open').hidden = !(layout.find(({ id }) => id === 'search')?.show ?? true);
 }
 
 function measureMenu() {

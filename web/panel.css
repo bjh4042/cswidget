@@ -75,7 +75,12 @@ button { cursor: pointer; }
 #tool-pick:hover { background: var(--hover); }
 
 /* ── 간편 메뉴: 추천 / 자료 / 내 자료 ─────────────────────────── */
-#quick { display: flex; flex-direction: column; gap: 8px; }
+/* 1.3 메뉴 순서 바꾸기: #quick 안의 큰 탭·검색창도 몸체의 순서(order)를 따르게 합니다 */
+#quick { display: contents; }
+.body > .topline { order: -10; }
+.body > #greet-row { order: -5; }
+#quick .menu-hint { order: 90; }
+#expanded { order: 50; }
 .quick-group { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 6px; }
 .group-label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .quick-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
