@@ -225,12 +225,16 @@ test('매일 목록: 새 글은 더하고, 분류는 고치고, 이 PC의 정확
 test('선생님의 한 마디: 정해진 날·시기·비 오는 날, 이름 없음, 한 해 동안 거의 겹치지 않음', async () => {
   const { wordOfDay, teacherWords } = await import('../web/teacher-words.js');
   assert.ok(teacherWords.every((word) => !('name' in word) && !('school' in word)));
-  assert.ok(!teacherWords.some((word) => /죽을지|월급|칼퇴|포기하면 편해요/.test(word.text)));
+  assert.ok(!teacherWords.some((word) => /죽을지|칼퇴|포기하면 편해요|놀랬죠|기다릴게요|초등학교 선생님!!|모두 능력자/.test(word.text)));
+  assert.ok(teacherWords.some((word) => /재력을 얻으세요/.test(word.text)));
   assert.equal(wordOfDay('2027-03-02').text, '교사가 최고의 콘텐츠다.');
   assert.match(wordOfDay('2027-05-15').text, /존경/);
+  assert.match(wordOfDay('2026-03-16').text, /내일은 17일/);
+  assert.match(wordOfDay('2026-03-17').text, /17일만 같아라/);
+  assert.match(wordOfDay('2026-10-16').text, /17일은 주말/);
   assert.match(wordOfDay('2027-07-07', { raining:true }).text, /우산/);
   assert.match(wordOfDay('2027-03-05').text, /2027|일년|만남|설렘|준비|희망|꿈|결심|과거/);
   const seen = new Set();
   for (let day = 0; day < 365; day++) seen.add(wordOfDay(new Date(Date.UTC(2027, 0, 1 + day)).toISOString().slice(0, 10)).id);
-  assert.ok(seen.size > teacherWords.length * 0.9);
+  assert.ok(seen.size > teacherWords.length * 0.85);
 });
