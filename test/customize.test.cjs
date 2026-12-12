@@ -43,3 +43,17 @@ test('맞춤 11·12: 시작 화면, 단축키 검사', () => {
   }
   assert.equal(custom.shortcutLabel('Control+Alt+J'), 'Ctrl+Alt+J');
 });
+
+test('학교급: 유치원·중등·고등 가려내기, 유치원은 곰곰놀이터 먼저', async () => {
+  const { schoolLevels } = await import('../web/feed-cards.js');
+  assert.deepEqual(schoolLevels('초등 3학년 중학년 놀이'), []);
+  assert.deepEqual(schoolLevels('유치원 누리과정 놀이'), ['유치원']);
+  assert.deepEqual(schoolLevels('중학교 국어 수업'), ['중등']);
+  assert.deepEqual(schoolLevels('고등학교 1학년 진로'), ['고등']);
+  assert.deepEqual(schoolLevels('고등어 그리기'), []);
+  const { preferGrade } = require('../desktop-records.cjs');
+  const items = [{ id:1, grades:[3] }, { id:2, blogCategory:'곰곰놀이터', levels:['유치원'] }, { id:3 }, { id:4, levels:['중등'] }];
+  assert.deepEqual(preferGrade(items, 10).map(({ id }) => id), [2, 3, 1, 4]);
+  assert.deepEqual(preferGrade(items, 11).map(({ id }) => id), [4, 3, 1, 2]);
+  assert.deepEqual(preferGrade(items, 3).map(({ id }) => id), [1, 3, 2, 4]);
+});

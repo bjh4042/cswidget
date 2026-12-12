@@ -19,8 +19,17 @@ function clockLabel(minutes) {
 // 개선 11번: 내 학년 자료를 앞으로. 학년 정보가 없는 자료(블로그 글 등)는 그다음, 다른 학년은 뒤로 보냅니다.
 // 같은 순위 안에서는 원래 추천 순서를 그대로 유지합니다.
 function preferGrade(items, grade) {
-  if (!grade) return items;
-  const rank = (item) => item.grades?.includes(grade) ? 0 : item.grades?.length ? 2 : 1;
+  // 학년을 정하지 않았으면 유치원·중등·고등만을 위한 자료를 뒤로 보냅니다.
+  if (!grade) {
+    const other = (item) => item.levels?.length && !item.levels.includes('초등');
+    return items.some(other) ? [...items.filter((item) => !other(item)), ...items.filter(other)] : items;
+  }
+  // 10 유치원 · 11 중등 · 12 고등: 그 학교급 자료(유치원은 곰곰놀이터, 중등은 참고서 포함)를 먼저
+  const level = { 10:'유치원', 11:'중등', 12:'고등' }[grade];
+  const home = { 10:'곰곰놀이터', 11:'참고서' }[grade];
+  const rank = level
+    ? (item) => item.levels?.includes(level) || (home && item.blogCategory === home) ? 0 : item.levels?.length || item.grades?.length ? 2 : 1
+    : (item) => item.levels?.length && !item.levels.includes('초등') ? 3 : item.grades?.includes(grade) ? 0 : item.grades?.length ? 2 : 1;
   return items.map((item, index) => ({ item, index, rank:rank(item) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index).map(({ item }) => item);
 }

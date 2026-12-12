@@ -24,6 +24,10 @@ h2 { margin: 18px 0 8px; font-size: 14px; color: var(--muted); }
 .small { font-size: 12px; color: var(--muted); line-height: 1.5; }
 button { font: inherit; cursor: pointer; }
 .grades, .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grades { grid-template-columns: repeat(6, 1fr); }
+.grades button { grid-column: span 2; }
+.grades .half { grid-column: span 3; }
+.grades .full { grid-column: 1 / -1; }
 .choices.two { grid-template-columns: repeat(2, 1fr); }
 .grades button, .choices button { min-height: 48px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font-weight: 700; font-size: 15px; }
 .choices button { display: grid; gap: 2px; place-items: center; font-size: 13px; }

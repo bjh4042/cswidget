@@ -10,7 +10,7 @@ function press(selector, attribute, value) {
 const lastStep = 4;
 function missing() {
   if (choice.only) return '';
-  if (step === 1 && choice.myGrade === null) return '학년을 골라 주세요';
+  if (step === 1 && choice.myGrade === null) return '학교급·학년을 골라 주세요';
   if (step === 3 && setup.windows && choice.startOnLogin === null) return '시작 프로그램 여부를 골라 주세요';
   return '';
 }

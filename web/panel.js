@@ -6,6 +6,23 @@ const labels = new Map(tabs.map((button) => [button,button.textContent.trim()]))
 const list = el('list');
 const query = el('search');
 const grade = el('grade');
+// 내 학년 번호: 1~6 초등, 10 유치원, 11 중등, 12 고등
+const levelCodes = { 10:'유치원', 11:'중등', 12:'고등' };
+const gradeName = (code) => levelCodes[code] ?? (code ? `${code}학년` : '');
+// 학교급마다 먼저 보여 줄 블로그 분류(유치원 → 곰곰놀이터, 중등 → 참고서)
+const levelHome = { 유치원:'곰곰놀이터', 중등:'참고서' };
+function levelMatch(item, choice) {
+  return Boolean(item.levels?.includes(choice)) || (levelHome[choice] !== undefined && item.blogCategory === levelHome[choice]);
+}
+function gradeFits(item, choice) {
+  if (!choice) return true;
+  // 유치원·중등·고등: 그 학교급 자료 + 학교급·학년이 따로 없는 자료(초등 학년이 정해진 자료는 뺌)
+  if (/^(유치원|중등|고등)$/.test(choice)) return levelMatch(item, choice) || (!item.levels?.length && !item.grades?.length);
+  // 초등 학년: 유치원·중등·고등만을 위한 자료는 빼고, 학년이 정해진 자료는 그 학년만
+  if (item.levels?.length && !item.levels.includes('초등')) return false;
+  const number = parseInt(choice, 10);
+  return !item.grades?.length || item.grades.length >= 6 || item.grades.includes(number);
+}
 const purpose = el('purpose');
 const source = el('source-filter');
 const categoryFilter = el('category-filter');
@@ -251,7 +268,7 @@ function itemRow(item) {
   more.setAttribute('aria-expanded',String(open));
   more.setAttribute('aria-controls',details.id);
   const metadata = [item.dateKind ?? item.category,
-    item.grade || (item.grades?.length === 6 ? '초등 전 학년' : item.grades?.length ? `${item.grades.join('·')}학년` : ''),
+    item.grade || (item.levels?.length ? item.levels.join('·') : item.grades?.length === 6 ? '초등 전 학년' : item.grades?.length ? `${item.grades.join('·')}학년` : ''),
     item.duration ? `재생 시간 ${item.duration}` : '',
     item.requirements?.access,
     item.requirements?.materials ? `준비물 ${item.requirements.materials}` : '',
@@ -307,16 +324,19 @@ function renderCategoryCards() {
   const show = view.group === 'blog' && !categoryFilter.value && !query.value.trim() && view.categoryOrder?.length;
   box.hidden = !show;
   if (!show) return;
-  const signature = `${view.version}`;
+  const signature = `${view.version}|${grade.value}`;
   if (box.dataset.signature === signature) return;
   box.dataset.signature = signature;
   const latest = new Map();
   const counts = new Map();
   for (const item of view.items) {
+    if (!gradeFits(item, grade.value)) continue;
     counts.set(item.blogCategory, (counts.get(item.blogCategory) ?? 0) + 1);
     if (!latest.has(item.blogCategory) && item.thumbnail) latest.set(item.blogCategory, item);
   }
-  box.replaceChildren(...view.categoryOrder.filter((name) => counts.get(name)).map((name) => {
+  const homeName = levelHome[grade.value];
+  const order = homeName ? [homeName, ...view.categoryOrder.filter((name) => name !== homeName)] : view.categoryOrder;
+  box.replaceChildren(...order.filter((name) => counts.get(name)).map((name) => {
     const card = textNode('button',null,'category-card');
     card.type = 'button';
     const cover = textNode('span',null,'category-cover');
@@ -359,12 +379,14 @@ function renderList() {
   if (!view) return;
   const words = normalize(query.value).split(/\s+/).filter(Boolean);
   // 5번: 학년 거르기는 학년이 정해진 자료에만. 학년 정보가 없거나 전 학년 자료는 그대로 둡니다. 내 자료는 거르지 않습니다.
-  const gradeNumber = ['songs','basket','recent','favorites'].includes(view.group) ? 0 : parseInt(grade.value,10);
+  const gradeChoice = ['songs','basket','recent','favorites'].includes(view.group) ? '' : grade.value;
   const items = view.items.map((item) => {
     const title = normalize(item.title);
     const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,...(item.hashtags ?? []),item.origin,
-      ...(item.aliases ?? []),...(item.grades ?? []).map((value) => `${value}학년`)].filter(Boolean).join(' '));
-    const score = words.reduce((sum,word) => sum + (title.includes(word) ? 2 : 0),0);
+      ...(item.aliases ?? []),...(item.levels ?? []),...(item.grades ?? []).map((value) => `${value}학년`)].filter(Boolean).join(' '));
+    // 유치원을 고르면 곰곰놀이터, 중등을 고르면 참고서 글이 맨 앞
+    const home = /^(유치원|중등|고등)$/.test(gradeChoice) && levelMatch(item, gradeChoice) ? 50 : 0;
+    const score = home + words.reduce((sum,word) => sum + (title.includes(word) ? 2 : 0),0);
     return {item,searchText,score};
   });
   renderTags(view.items);
@@ -374,7 +396,7 @@ function renderList() {
   el('basket-qr').textContent = `오늘 바구니 자료 ${todayBasket}개 QR 한 화면에`;
   const rows = items.filter(({item,searchText}) => {
     return (!activeTag || item.hashtags?.includes(activeTag))
-      && (!gradeNumber || !item.grades?.length || item.grades.length >= 6 || item.grades.includes(gradeNumber))
+      && gradeFits(item, gradeChoice)
       && (view.group !== 'tools' || !purpose.value || purpose.value === item.category)
       && (view.group !== 'blog' || !categoryFilter.value || item.blogCategory === categoryFilter.value)
       && (!['all','date'].includes(view.group) || !source.value || item.sources?.includes(source.value))
@@ -557,7 +579,7 @@ function renderBubble(previous, newSession) {
     const { tags, rest } = splitPrefix(pick.title);
     el('b-tags').replaceChildren(...tags.map((tag) => textNode('span',tag,'tag-pill')));
     el('b-title').textContent = rest;
-    const fits = view.myGrade && pick.grades?.includes(view.myGrade) ? `${view.myGrade}학년에 잘 맞아요` : '';
+    const fits = view.myGrade && (pick.grades?.includes(view.myGrade) || pick.levels?.includes(levelCodes[view.myGrade])) ? `${gradeName(view.myGrade)}에 잘 맞아요` : '';
     el('b-meta').textContent = [kindNames[kindOf(pick)], pick.duration, fits].filter(Boolean).join(' · ');
     el('b-card').setAttribute('aria-label',`${pick.title} 열기`);
     el('b-open').textContent = openLabel(pick);
@@ -742,7 +764,7 @@ function applyView(next) {
   if (newSession) {
     query.value = '';
     // 5번: 처음에 고른 내 학년이 기본
-    grade.value = view.myGrade ? `${view.myGrade}학년` : '';
+    grade.value = gradeName(view.myGrade);
     purpose.value = '';
     source.value = '';
     categoryFilter.value = '';

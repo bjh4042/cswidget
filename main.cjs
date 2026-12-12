@@ -449,6 +449,7 @@ function applyPanelMaterial(bounds) {
 }
 
 // 6번: '수업 시간엔 조용히' — 교시 시간표(쉬는 시간·점심엔 알림) 또는 예전처럼 한 구간
+const gradeLabel = (code) => ({ 10:'유치원', 11:'중등', 12:'고등' })[code] ?? (code ? `${code}학년` : '');
 function quietActive() {
   if (!settings.quiet) return false;
   if (settings.quietKind === 'periods') return Boolean(custom.classNow(new Date(), settings.timetable));
@@ -850,7 +851,7 @@ function openWelcome(only = '') {
   ipcMain.on('welcome:done', (event, choice) => {
     if (event.sender !== current.webContents || !choice || typeof choice !== 'object') return;
     finished = true;
-    const grade = [0,1,2,3,4,5,6].includes(choice.myGrade) ? choice.myGrade : 0;
+    const grade = [0,1,2,3,4,5,6,10,11,12].includes(choice.myGrade) ? choice.myGrade : 0;
     const scale = fontScales.some(([value]) => value === choice.fontScale) ? choice.fontScale : 1;
     if (choice.only === 'region') {
       if (choice.region === null || validRegion(choice.region)) updateSettings({ region:choice.region ?? null });
@@ -1257,7 +1258,7 @@ function settingsState() {
 }
 
 const settingHandlers = {
-  myGrade:(value) => [0,1,2,3,4,5,6].includes(value) && updateSettings({myGrade:value}),
+  myGrade:(value) => [0,1,2,3,4,5,6,10,11,12].includes(value) && updateSettings({myGrade:value}),
   alertMode:(value) => ['daily','off'].includes(value) && updateSettings({alertMode:value}),
   morningSong:(value) => value === 'off' ? updateSettings({morningSong:{...settings.morningSong,enabled:false}})
     : morningTimes.includes(value) && updateSettings({morningSong:{enabled:true,time:value}}),
@@ -1326,7 +1327,7 @@ function reportProblem() {
   } catch { /* 기록 없음 */ }
   clipboard.writeText([
     `수업서랍 ${app.getVersion()} · Windows ${process.getSystemVersion?.() ?? ''} · 화면 ${screen.getAllDisplays().length}개`,
-    `글자 크기 ${settings.fontScale} · 학년 ${settings.myGrade || '-'}`, '최근 기록:', recent || '(없음)'
+    `글자 크기 ${settings.fontScale} · 학년 ${gradeLabel(settings.myGrade) || '-'}`, '최근 기록:', recent || '(없음)'
   ].join('\n'));
   const form = reportForm();
   if (!form) {
@@ -1446,7 +1447,7 @@ function diagnostics() {
     `Windows ${process.getSystemVersion()} · ${process.arch} · ${portablePath ? '포터블' : app.isPackaged ? '설치형' : '개발 실행'}`,
     `만든 시각 ${new Date().toISOString()}`,
     `설정: 알림 ${settings.alertMode} · 조용히 ${settings.quiet ? `${clockLabel(settings.quietStart)}-${clockLabel(settings.quietEnd)}` : '끔'}`
-      + ` · 학년 ${settings.myGrade || '없음'} · 항상 위 ${settings.onTop} · 시작 프로그램 ${startup ? `${startup.registered}/${startup.approved}` : '해당 없음'}`,
+      + ` · 학년 ${gradeLabel(settings.myGrade) || '없음'} · 항상 위 ${settings.onTop} · 시작 프로그램 ${startup ? `${startup.registered}/${startup.approved}` : '해당 없음'}`,
     `기본 목록 기준일 ${state.seedDate ?? '없음'} · 업데이트 ${updateInfo.status}${updateInfo.version ? ` ${updateInfo.version}` : ''}`,
     '자료 연결 상태:', ...feeds,
     '최근 기록:', ...log.tail(30)
@@ -1967,7 +1968,7 @@ function startApp() {
     if (!['system','light','dark'].includes(settings.theme)) settings.theme = 'system';
     if (!Array.isArray(settings.favorites)) settings.favorites = [];
     if (!Array.isArray(settings.trustedHosts)) settings.trustedHosts = [];
-    if (![0,1,2,3,4,5,6].includes(settings.myGrade)) settings.myGrade = 0;
+    if (![0,1,2,3,4,5,6,10,11,12].includes(settings.myGrade)) settings.myGrade = 0;
     if (!quietStarts.includes(settings.quietStart)) settings.quietStart = 540;
     if (!quietEnds.includes(settings.quietEnd)) settings.quietEnd = 870;
     settings.hideBadgeInQuiet = settings.hideBadgeInQuiet === true;
