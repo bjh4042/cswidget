@@ -221,3 +221,16 @@ test('매일 목록: 새 글은 더하고, 분류는 고치고, 이 PC의 정확
   assert.deepEqual(merged[1].categories, ['참쌤스쿨 교육 자료/참쌤스쿨 수업 자료']);
   assert.equal(merged[1].published, Date.parse('2026-12-01T03:00:00Z'));
 });
+
+test('선생님의 한 마디: 정해진 날·시기·비 오는 날, 이름 없음, 한 해 동안 거의 겹치지 않음', async () => {
+  const { wordOfDay, teacherWords } = await import('../web/teacher-words.js');
+  assert.ok(teacherWords.every((word) => !('name' in word) && !('school' in word)));
+  assert.ok(!teacherWords.some((word) => /죽을지|월급|칼퇴|포기하면 편해요/.test(word.text)));
+  assert.equal(wordOfDay('2027-03-02').text, '교사가 최고의 콘텐츠다.');
+  assert.match(wordOfDay('2027-05-15').text, /존경/);
+  assert.match(wordOfDay('2027-07-07', { raining:true }).text, /우산/);
+  assert.match(wordOfDay('2027-03-05').text, /2027|일년|만남|설렘|준비|희망|꿈|결심|과거/);
+  const seen = new Set();
+  for (let day = 0; day < 365; day++) seen.add(wordOfDay(new Date(Date.UTC(2027, 0, 1 + day)).toISOString().slice(0, 10)).id);
+  assert.ok(seen.size > teacherWords.length * 0.9);
+});

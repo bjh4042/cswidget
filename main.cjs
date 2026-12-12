@@ -197,6 +197,13 @@ function newTermItems(all, date) {
     .map((item) => ({ ...item, timing:season }));
 }
 
+// 비 오는 날(이슬비·비·소나기 코드)엔 '우산 가져가' 한 마디
+function todayWord(date) {
+  const raining = Boolean(weatherInfo && [51,53,55,56,57,61,63,65,66,67,80,81,82].includes(weatherInfo.code));
+  const word = models.wordOfDay?.(date, { raining });
+  return word ? { text:word.text, reason:word.reason } : null;
+}
+
 // ── 10번 다음 기념일 한 줄 ─────────────────────────────────
 // 오늘부터 30일 안의 가장 가까운 기념일과, 그날 쓸 자료 개수
 function nextOccasion(today, all) {
@@ -462,6 +469,8 @@ function drawPanel() {
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
     categoryOrder:mode === 'list' && group === 'blog' ? models.categoryOrder : [],
+    // 선생님의 한 마디(2021 참쌤스쿨 다이어리) — 하루에 하나, 요일·시기·비 오는 날에 맞춰
+    word:mode === 'menu' ? todayWord(view.date) : null,
     newTerm:view.groups.newterm.length ? { label:newTermSeason(view.date), count:view.groups.newterm.length } : null,
     tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1
   });
@@ -1819,11 +1828,11 @@ function startApp() {
     showPanel('menu');
   });
   app.whenReady().then(async () => {
-    const [catalog,dates,feeds,tools,songs,recommendations,blogCategories] = await Promise.all([
+    const [catalog,dates,feeds,tools,songs,recommendations,blogCategories,teacherWords] = await Promise.all([
       import('./web/catalog.js'), import('./web/recommend.js'), import('./web/feed-cards.js'),
-      import('./web/tool-cards.js'), import('./web/song-cards.js'), import('./web/date-recommendations.js'), import('./web/blog-categories.js')
+      import('./web/tool-cards.js'), import('./web/song-cards.js'), import('./web/date-recommendations.js'), import('./web/blog-categories.js'), import('./web/teacher-words.js')
     ]);
-    models = { ...catalog, ...dates, ...feeds, ...tools, ...songs, ...recommendations, ...blogCategories };
+    models = { ...catalog, ...dates, ...feeds, ...tools, ...songs, ...recommendations, ...blogCategories, ...teacherWords };
     electronSession.defaultSession.setSpellCheckerEnabled(false);
     electronSession.defaultSession.setSpellCheckerLanguages([]);
     settingsPath = path.join(app.getPath('userData'),'settings.json');

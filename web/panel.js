@@ -591,6 +591,12 @@ function applyView(next) {
   el('today').hidden = listing;
   el('expand').hidden = !bubble;
   el('expand').textContent = view.bubbleAction?.label ?? '메뉴';
+  // 선생님의 한 마디(하루에 하나)
+  el('word').hidden = !menu || !view.word;
+  if (view.word) {
+    el('word-text').textContent = view.word.text;
+    el('word-reason').textContent = view.word.reason ? ` · ${view.word.reason}` : '';
+  }
   // 7·10번: 메뉴 위 알림 줄 — 오늘 바구니, 다가오는 기념일
   el('basket-line').hidden = !menu || !view.basketToday;
   el('basket-line').textContent = view.basketToday ? `오늘 수업 바구니 ${view.basketToday}개 ›` : '';
