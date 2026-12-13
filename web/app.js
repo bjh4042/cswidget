@@ -523,9 +523,13 @@ function showMaterials(item) {
   el('materials-all').disabled = false;
   window.lessonPlayback.materials(item.token, (type, ...data) => {
     if (type === 'list') {
-      const [list, postUrl] = data;
+      const [list, postUrl, more = 0] = data;
       if (!list.length) return;
-      el('materials-title').textContent = `이 글의 자료 ${list.length}개`;
+      const linkCount = list.filter((material) => material.kind === 'link').length;
+      el('materials-title').textContent = `이 글의 자료 ${list.length}개${more ? ` (외 ${more}개는 블로그 글에서)` : ''}`;
+      el('materials-say-text').textContent = linkCount === list.length ? '이 영상에 쓰는 자료가 있어요. 아래 링크를 누르면 자료가 있는 사이트로 가요!'
+        : linkCount ? '이 영상에 쓰는 자료도 있어요. 파일은 바로 받고, ↗ 표시는 자료가 있는 사이트로 가요!'
+        : '이 영상에 쓰는 자료도 있어요. 아래에서 바로 받으세요!';
       el('materials-post').href = postUrl;
       el('materials-list').replaceChildren(...list.map((material) => {
         const card = node('div', 'material');

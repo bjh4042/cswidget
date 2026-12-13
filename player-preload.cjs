@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('lessonPlayback', {
   materials(token, handler) {
     ipcRenderer.removeAllListeners('player:materials');
     ipcRenderer.removeAllListeners('player:download');
-    ipcRenderer.on('player:materials', (_event, replyToken, list, postUrl) => { if (replyToken === token) handler('list', Array.isArray(list) ? list : [], postUrl); });
+    ipcRenderer.on('player:materials', (_event, replyToken, list, postUrl, more) => { if (replyToken === token) handler('list', Array.isArray(list) ? list : [], postUrl, Number.isFinite(more) ? more : 0); });
     ipcRenderer.on('player:download', (_event, replyToken, index, state, detail) => { if (replyToken === token) handler('download', index, state, detail); });
     ipcRenderer.send('player:materials', token);
   },

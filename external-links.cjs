@@ -6,7 +6,8 @@ const knownSuffixes = [
   'vercel.app', 'lovable.app', 'netlify.app', 'github.io', 'pages.dev', 'web.app',
   'firebaseapp.com', 'glitch.me', 'replit.app', 'onrender.com', 'sites.google.com',
   // 블로그 글에 붙는 수업 자료 링크(시안 ③)
-  'canva.link', 'canva.com', 'miricanvas.com', 'drive.google.com', 'docs.google.com', 'padlet.com', 'wordwall.net'
+  'canva.link', 'canva.com', 'miricanvas.com', 'drive.google.com', 'docs.google.com', 'padlet.com', 'wordwall.net',
+  'forms.gle', 'blog.naver.com', 'naver.me', 'notion.so', 'notion.site', 'vivasam.com', 'i-scream.co.kr', 'indischool.com', 'zep.us'
 ];
 
 function hostOf(value) {

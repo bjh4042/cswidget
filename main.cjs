@@ -1106,7 +1106,7 @@ ipcMain.on('player:materials', async (event, token) => {
     if (slot.playback !== playback || library.isDestroyed()) return;
     playback.materials = list;
     playback.downloads = {};
-    library.webContents.send('player:materials', token, list.map(({kind, name, ext, size, detail}, index) => ({ index, kind, name, ext, size, detail })), withUtm(url,'player','materials'));
+    library.webContents.send('player:materials', token, list.map(({kind, name, ext, size, detail}, index) => ({ index, kind, name, ext, size, detail })), withUtm(url,'player','materials'), list.more ?? 0);
   } catch (error) {
     log.warn('materials failed:', error.message);
   }

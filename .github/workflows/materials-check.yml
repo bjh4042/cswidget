@@ -1,0 +1,20 @@
+# 점검용: 영상이 든 블로그 글에서 '이 글의 자료'(첨부파일·다른 사이트 링크)가 잘 뽑히는지 확인합니다.
+# 점검 스크립트나 자료 뽑는 코드가 바뀌면, 또는 Actions 화면에서 직접 실행합니다. 프로그램 배포와는 관계없습니다.
+name: materials-check
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/check-materials.cjs', 'materials.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-materials.cjs

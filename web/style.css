@@ -150,7 +150,7 @@ button:disabled { opacity: .64; cursor: wait; }
 .materials-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .materials-head h3 { margin: 0; font-size: 16px; color: #cfe9dc; }
 .materials-head a { color: #9be0bc; font-size: 13px; font-weight: 700; }
-.materials-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.materials-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; max-height: 46vh; overflow-y: auto; padding-right: 4px; }
 .material { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: #20403a; border: 1px solid #3a4c45; }
 .material.done { border-color: #6fbf98; }
 .material-main { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
