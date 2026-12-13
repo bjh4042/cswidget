@@ -1,4 +1,3 @@
-const korea = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 const moon = new Intl.DateTimeFormat('en-u-ca-dangi', { timeZone: 'UTC', month: 'numeric', day: 'numeric' });
 const dayMs = 86400000;
 const lunarCache = new Map();
@@ -7,9 +6,9 @@ function parts(format, date) {
   return Object.fromEntries(format.formatToParts(date).map(({ type, value }) => [type, value]));
 }
 
+// 한국 시간은 늘 UTC+9(서머타임 없음)라 9시간을 더해 날짜만 잘라 냅니다. Intl 변환보다 훨씬 빠릅니다.
 export function koreaDate(now = new Date()) {
-  const { year, month, day } = parts(korea, now);
-  return `${year}-${month}-${day}`;
+  return new Date(now.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 }
 
 function lunarDay(year, month, day) {

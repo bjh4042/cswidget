@@ -50,9 +50,31 @@ export function validLessonDate(value) {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0,10) === value;
 }
 
+// 자료마다 날짜와 상관없는 사실(낱말·맞는 기념일·올린 날 등)은 한 번만 계산해 둡니다.
+// 날짜별 추천을 여러 날(이번 주 5일, 다가오는 기념일)에 대해 부를 때 같은 계산을 되풀이하지 않게 합니다.
+const factsOf = new WeakMap();
+function facts(item) {
+  let known = factsOf.get(item);
+  if (!known) {
+    // 제목·원래 제목·주제·해시태그(#한글날 #세종대왕)를 함께 봅니다.
+    const words = [item.title,item.originalTitle,item.topic,...(item.aliases ?? []),...(item.hashtags ?? [])].filter(Boolean).join(' ');
+    known = {
+      words,
+      eligible:!item.playlist && item.category !== '채널 소식' && !announcement.test(item.title),
+      posted:item.published ? koreaDate(new Date(item.published)) : '',
+      occasions:occasions.filter((entry) => entry.pattern.test(words)),
+      routines:routines.filter((rule) => rule.pattern.test(words)),
+      months:[...words.matchAll(/(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*\d{1,2}\s*일)/g)].map((match) => Number(match[1])),
+      second:/2\s*학기/.test(words), first:/1\s*학기/.test(words), autumnWinter:/가을(?:과|에서)\s*겨울/.test(words)
+    };
+    factsOf.set(item, known);
+  }
+  return known;
+}
+
 function isEligible(item, date) {
-  return !item.playlist && item.category !== '채널 소식' && !announcement.test(item.title)
-    && (!item.published || koreaDate(new Date(item.published)) <= date);
+  const known = facts(item);
+  return known.eligible && (!known.posted || known.posted <= date);
 }
 
 function issuedFor(item, year, month) {
@@ -71,7 +93,7 @@ function issuedFor(item, year, month) {
 // 오래된 글은 해가 갈수록 조금씩 뒤로: 같은 크리스마스 자료라면 올해 글이 먼저 나옵니다.
 // 올린 날(월·일)이 추천하려는 날보다 며칠 앞·뒤인지(해는 무시, -182~182). 음수면 그 시기보다 먼저 올린 글.
 function postedGap(item, iso) {
-  const posted = koreaDate(new Date(item.published));
+  const posted = facts(item).posted;
   const on = (value) => Date.UTC(2001, Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
   let gap = Math.round((on(posted) - on(iso)) / days);
   if (gap > 182) gap -= 365;
@@ -102,7 +124,7 @@ function choice(item, iso, year, month) {
 // 올린 날짜 분석: 몇 해 전 이맘때(앞뒤 3주) 올린 수업 자료는 그 시기에 쓰던 자료일 가능성이 높습니다.
 function sameSeasonBefore(item, iso) {
   if (!item.published || item.dateApprox || item.category === '채널 소식') return null;
-  const posted = koreaDate(new Date(item.published));
+  const posted = facts(item).posted;
   const age = Math.round((Date.parse(iso) - Date.parse(posted)) / days);
   if (age < 300) return null;
   const years = Math.round(age / 365);
@@ -113,9 +135,8 @@ function sameSeasonBefore(item, iso) {
 function choiceOf(item, iso, year, month) {
   const edition = issuedFor(item,year,month);
   if (!edition.accepted) return null;
-  // 제목·원래 제목·주제·해시태그(#한글날 #세종대왕)를 함께 봅니다.
-  const words = [item.title,item.originalTitle,item.topic,...(item.aliases ?? []),...(item.hashtags ?? [])].filter(Boolean).join(' ');
-  const matches = occasions.filter((entry) => entry.pattern.test(words));
+  const known = facts(item);
+  const matches = known.occasions;
   const events = matches.flatMap((entry) => {
     const match = seasonal(entry.window,iso);
     return match ? [{score:match.score + 30, timing:`${entry.label} · ${match.label}`, dateKind:'계기교육'}] : [];
@@ -128,19 +149,19 @@ function choiceOf(item, iso, year, month) {
     return null;
   }
   if (edition.dated) return {score:82,timing:`${month}월 발행 자료`,dateKind:'시기별 수업'};
-  if (/2\s*학기/.test(words) && month >= 3 && month <= 6) return null;
-  if (/1\s*학기/.test(words) && ![2,3,4,5,6,7,8].includes(month)) return null;
-  const months = [...words.matchAll(/(?<!\d)(1[0-2]|[1-9])\s*월(?!\s*\d{1,2}\s*일)/g)].map((match) => Number(match[1]));
+  if (known.second && month >= 3 && month <= 6) return null;
+  if (known.first && ![2,3,4,5,6,7,8].includes(month)) return null;
+  const months = known.months;
   if (months.length && !months.includes(month)) return null;
-  if (/가을(?:과|에서)\s*겨울/.test(words)) {
+  if (known.autumnWinter) {
     return [11,12].includes(month) ? {score:69,timing:'가을에서 겨울로 넘어가는 때',dateKind:'시기별 수업'} : null;
   }
-  const context = routines.filter((rule) => rule.months.includes(month) && rule.pattern.test(words))
+  const context = known.routines.filter((rule) => rule.months.includes(month))
     .sort((a,b) => b.score-a.score)[0];
   if (context) return {score:context.score,timing:context.label,dateKind:'시기별 수업'};
   if (item.months?.includes(month)) return {score:53,timing:`${month}월 수업 활용`,dateKind:'시기별 수업'};
-  if (routines.some((rule) => rule.pattern.test(words)) || item.months?.length) return null;
-  const age = item.published ? Math.round((Date.parse(iso)-Date.parse(koreaDate(new Date(item.published))))/days) : Infinity;
+  if (known.routines.length || item.months?.length) return null;
+  const age = item.published ? Math.round((Date.parse(iso)-Date.parse(known.posted))/days) : Infinity;
   if (age >= 0 && age <= 30) return {score:40-age/3,timing:'최근 공개된 수업 자료',dateKind:'바로 쓰는 수업'};
   const before = sameSeasonBefore(item, iso);
   if (before) return before;

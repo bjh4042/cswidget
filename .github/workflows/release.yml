@@ -88,6 +88,20 @@ jobs:
         run: npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 만든 프로그램을 실제로 한 번 켜 봅니다. 로고·메뉴가 뜨고 자료 목록이 읽히면 통과, 아니면 공개하지 않습니다.
+      - name: 실행 확인(스모크 테스트)
+        if: steps.check.outputs.skip == 'false'
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'dist\win-unpacked\ChamssaemLessonKit.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'smoke.json'
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test=$out" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw '2분 안에 끝나지 않았어요' }
+          if (Test-Path $out) { Get-Content $out } else { throw '결과 파일이 없어요(프로그램이 켜지지 않음)' }
+          $result = Get-Content $out -Raw | ConvertFrom-Json
+          if (-not $result.ok) { throw '실행 확인 실패' }
+          Get-ChildItem dist\*.exe | ForEach-Object { '{0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
       - name: 릴리스 공개
         if: steps.check.outputs.skip == 'false'
         shell: bash

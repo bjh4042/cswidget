@@ -6,8 +6,20 @@
 const path = require('node:path');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
+// 경량화: WebGPU(브라우저 3D 계산)에서만 쓰는 dxcompiler.dll(약 26MB)은 수업서랍이 쓰지 않아 뺍니다.
+// 화면 그리기에 필요한 d3dcompiler_47.dll·ffmpeg.dll·소프트웨어 렌더러(vk_swiftshader)는 그대로 둡니다.
+const unusedFiles = ['dxcompiler.dll', 'dxil.dll'];
+
 exports.default = async function afterPack(context) {
   if (context.electronPlatformName !== 'win32') return;
+  for (const name of unusedFiles) {
+    const file = path.join(context.appOutDir, name);
+    if (require('node:fs').existsSync(file)) {
+      const size = require('node:fs').statSync(file).size;
+      require('node:fs').rmSync(file);
+      console.log(`  • removed unused ${name}  (${Math.round(size / 1048576)}MB)`);
+    }
+  }
   const exe = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.exe`);
   const named = path.join(context.appOutDir, `${context.packager.platformSpecificBuildOptions.executableName ?? context.packager.appInfo.productFilename}.exe`);
   const target = require('node:fs').existsSync(named) ? named : exe;

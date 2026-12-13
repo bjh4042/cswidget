@@ -10,7 +10,7 @@ const { createLog } = require('./app-log.cjs');
 const { linkDecision, withUtm } = require('./external-links.cjs');
 const { checkForUpdate, isNewer } = require('./update-check.cjs');
 const { dockSide, dockedBounds } = require('./badge-dock.cjs');
-const { roundedShape, roundedRectShape } = require('./window-shape.cjs');
+const { roundedShape } = require('./window-shape.cjs');
 const { searchRegions, currentWeather, validRegion } = require('./weather.cjs');
 const { parseMaterials } = require('./materials.cjs');
 const qrcode = require('qrcode-generator');
@@ -29,7 +29,6 @@ const loginCommand = { path:portablePath || process.execPath, args:app.isPackage
 const launchedAtLogin = process.argv.includes('--startup');
 const loginDelay = launchedAtLogin ? 45000 : 0;
 let badge, panel, tray, site, settingsPath, dragging, models;
-const classModeShortcut = 'Control+Alt+H';
 const defaultShortcut = 'Control+Alt+K';
 let searchShortcut = defaultShortcut;
 const custom = require('./customize.cjs');
@@ -52,7 +51,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   quietStart:540, quietEnd:870, hideBadgeInQuiet:false, myGrade:0, seen:{}, history:[], favorites:[], trustedHosts:[],
   fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
-  region:null, snowEffect:true, acrylic:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
+  region:null, snowEffect:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
   chime:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
@@ -64,6 +63,7 @@ let session = 0;
 let bubbleTimer;
 let notice = '';
 let cache;
+let sentItems = ''; // 패널에 마지막으로 보낸 목록(버전|묶음|새 자료). 같으면 다시 보내지 않습니다.
 let serial = 0;
 let quitting = false;
 // 영상 창과 노래 창을 따로 둡니다. 차곡차곡 노래를 틀어 둔 채 다른 영상을 열어도 노래가 끊기지 않게 합니다.
@@ -91,16 +91,16 @@ let bubbleHeight = 300;
 let menuHeight = 0;
 let weatherInfo = null;
 let snowPreviewUntil = 0;
-let panelAcrylic = false;
 const materialsCache = new Map();
-// 시안 ⑥: Windows 11 22H2(빌드 22621) 이상에서만 반투명(아크릴) 바탕을 씁니다.
-// v0.12.2: 반투명(acrylic)은 Windows 11에서 창 둘레에 회색 상자가 생겨 꺼 둡니다.
-const acrylicSupported = false;
 let bubbleAction = null;
 let lastBadgeClick = 0;
 
+// 배포 전 실행 확인(스모크 테스트): `수업서랍.exe --smoke-test=결과파일` 로 켜면 창이 뜨는지만 확인하고 스스로 꺼집니다.
+// 설정·기록은 임시 폴더에 두어 쓰던 설정을 건드리지 않습니다. (GitHub Actions가 설치 파일을 공개하기 전에 실행)
+const smokeFile = process.argv.find((arg) => arg.startsWith('--smoke-test='))?.slice('--smoke-test='.length) ?? '';
+
 app.setName(title);
-app.setPath('userData', path.join(app.getPath('appData'), 'ChamssaemLessonKit'));
+app.setPath('userData', smokeFile ? path.join(app.getPath('temp'), 'ChamssaemLessonKit-smoke') : path.join(app.getPath('appData'), 'ChamssaemLessonKit'));
 if (windows) app.setAppUserModelId(appId);
 const log = createLog(path.join(app.getPath('userData'), 'logs'));
 let crashShown = false;
@@ -220,36 +220,58 @@ function todayWord(date) {
 
 // ── 10번 다음 기념일 한 줄 ─────────────────────────────────
 // 오늘부터 30일 안의 가장 가까운 기념일과, 그날 쓸 자료 개수
-function nextOccasion(today, all) {
+function nextOccasion(today, recommend) {
   for (let offset = 0; offset <= 30; offset++) {
     const iso = new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
     const label = models.occasionOn(iso);
     if (!label) continue;
-    const count = models.dateRecommendations(all, iso, 60).filter((item) => String(item.timing ?? '').startsWith(label)).length;
+    const count = recommend(iso, 60).filter((item) => String(item.timing ?? '').startsWith(label)).length;
     return { label, iso, days:offset, count };
   }
   return null;
 }
 
-function todayView() {
-  const date = models.koreaDate();
-  const selectedDate = lessonDate || date;
-  const state = site.feeds.snapshot();
+// 자료 목록·날짜가 바뀔 때만 다시 만드는 무거운 바탕(카드 만들기·순위·날짜별 추천).
+// 즐겨찾기·바구니·최근 사용처럼 자주 바뀌는 것은 todayView에서 이 바탕 위에 가볍게 얹습니다.
+let base;
+function baseView(state, date, slot) {
   const tools = state.tools?.records ?? [];
   const songs = state.songs?.records ?? [];
-  const slot = models.songSlot();
-  if (cache?.date === date && cache.blog === state.blog.records && cache.youtube === state.youtube.records
-    && cache.tools === tools && cache.songs === songs && cache.slot === slot && cache.history === settings.history
-    && cache.selectedDate === selectedDate && cache.favorites === settings.favorites && cache.myGrade === settings.myGrade
-    && cache.basket === settings.basket && cache.categoryPrefs === settings.categoryPrefs) {
-    return { ...cache.view, state };
-  }
+  if (base?.date === date && base.blog === state.blog.records && base.youtube === state.youtube.records
+    && base.tools === tools && base.songs === songs && base.slot === slot) return base;
   const cards = models.buildFeedCards(state, models.catalog, date);
   const ranked = models.rank(cards.recommendations, date);
   const toolsCards = models.appCards(tools,date);
   const songCards = models.songMenu(songs,date,slot,playlist);
   const details = ({item,timing}) => ({ ...item, timing:timing?.label });
   const all = mergeSearch({recommended:ranked.map(details),blog:cards.blog,youtube:cards.youtube,tools:toolsCards,songs:songCards});
+  // 같은 날의 추천은 한 번만 계산합니다(이번 주 꾸러미·오늘·고른 날·다가오는 기념일이 함께 씀).
+  const byDay = new Map();
+  const recommend = (iso, limit = 30) => {
+    const key = `${iso}|${limit}`;
+    if (!byDay.has(key)) {
+      if (byDay.size >= 200) byDay.clear();
+      byDay.set(key, models.dateRecommendations(all, iso, limit));
+    }
+    return byDay.get(key);
+  };
+  base = { date, blog:state.blog.records, youtube:state.youtube.records, tools, songs, slot,
+    cards, ranked, toolsCards, songCards, details, all, recommend,
+    newterm:newTermItems(all, date), upcoming:nextOccasion(date, recommend) };
+  return base;
+}
+
+function todayView() {
+  const date = models.koreaDate();
+  const selectedDate = lessonDate || date;
+  const state = site.feeds.snapshot();
+  const slot = models.songSlot();
+  const { cards, ranked, toolsCards, songCards, details, all, recommend, newterm, upcoming } = baseView(state, date, slot);
+  if (cache?.base === base && cache.history === settings.history
+    && cache.selectedDate === selectedDate && cache.favorites === settings.favorites && cache.myGrade === settings.myGrade
+    && cache.basket === settings.basket && cache.categoryPrefs === settings.categoryPrefs) {
+    return { ...cache.view, state };
+  }
   const grade = settings.myGrade;
   // 소비 7번: 이번 주(월~금) 계기교육·시기별 자료를 한 꾸러미로 묶습니다.
   // 주말에는 다음 주, 평일에는 오늘부터 금요일까지를 봅니다. 날짜 표시는 오늘 기준으로 맞춥니다.
@@ -259,15 +281,15 @@ function todayView() {
   const bundle = new Map();
   for (const kind of ['계기교육','시기별 수업']) {
     for (const day of weekDays) {
-      for (const item of models.dateRecommendations(all,day,8)) {
+      for (const item of recommend(day,8)) {
         if (item.dateKind !== kind || bundle.has(recordKey(item))) continue;
         const label = day === date ? item.timing : `${dayNames[weekday(day)]}요일 수업 · ${String(item.timing ?? '').split('·')[0].trim()}`;
         bundle.set(recordKey(item),{ ...item, timing:label });
       }
     }
   }
-  const dateItems = preferGrade(models.dateRecommendations(all,selectedDate),grade);
-  const todayItems = selectedDate === date ? dateItems : preferGrade(models.dateRecommendations(all,date),grade);
+  const dateItems = preferGrade(recommend(selectedDate),grade);
+  const todayItems = selectedDate === date ? dateItems : preferGrade(recommend(date),grade);
   const groups = {
     week:preferGrade([...bundle.values()],grade).slice(0,8),
     all:preferGrade(all,grade),
@@ -281,7 +303,7 @@ function todayView() {
     recent:settings.history.map(({item,position,opened}) => ({...item,resume:position,opened})),
     favorites:settings.favorites.map(({item,key}) => ({...item,resume:settings.history.find((entry) => entry.key === key)?.position ?? 0})),
     // 4번: 새 학기 준비 묶음(2월 중순~3월 중순, 8월 초~9월 초에 메뉴 한 줄로)
-    newterm:newTermItems(all, date),
+    newterm,
     // 7번: 수업 바구니 — 수업 날짜순, 날짜를 이름표로
     basket:[...settings.basket].sort((a,b) => a.date.localeCompare(b.date) || a.added - b.added)
       .map(({item,date:day,key}) => ({...item,basketKey:key,basketDate:day,timing:basketLabel(day,date)}))
@@ -318,9 +340,8 @@ function todayView() {
   }
   const toolPick = groups.tools[0] ?? null;
   const week = models.weekOf(selectedDate);
-  const upcoming = nextOccasion(date, all);
   const view = { date, selectedDate, candidates, toolPick, groups, items, week, upcoming, version:++serial };
-  cache = { view, date, selectedDate, blog:state.blog.records, youtube:state.youtube.records, tools, songs, slot,
+  cache = { view, base, selectedDate,
     history:settings.history, favorites:settings.favorites, myGrade:settings.myGrade, basket:settings.basket, categoryPrefs:settings.categoryPrefs };
   return { ...view, state };
 }
@@ -443,25 +464,6 @@ function previewSnow() {
   setTimeout(() => drawPanel(), 30500);
 }
 
-// 시안 ⑥: 메뉴·목록 창만 반투명. 말풍선 알림은 투명 창이라 그대로 둡니다.
-function applyPanelMaterial(bounds) {
-  if (!acrylicSupported || !panel || panel.isDestroyed()) return;
-  const want = Boolean(settings.acrylic) && (mode === 'menu' || mode === 'list');
-  try {
-    if (want !== panelAcrylic) {
-      panel.setBackgroundMaterial(want ? 'acrylic' : 'none');
-      panelAcrylic = want;
-    }
-    const scale = settings.fontScale;
-    panel.setShape(want
-      ? roundedRectShape(bounds.width, bounds.height, { left:Math.round(12 * scale), top:Math.round(9 * scale), right:Math.round(12 * scale), bottom:Math.round(10 * scale) }, Math.round(15 * scale))
-      : [{ x:0, y:0, width:bounds.width, height:bounds.height }]);
-  } catch (error) {
-    log.warn('acrylic unavailable:', error.message);
-    panelAcrylic = false;
-  }
-}
-
 // 6번: '수업 시간엔 조용히' — 교시 시간표(쉬는 시간·점심엔 알림) 또는 예전처럼 한 구간
 const gradeLabel = (code) => ({ 10:'유치원', 11:'중고등' })[code] ?? (code ? `${code}학년` : '');
 function quietActive() {
@@ -483,9 +485,12 @@ function drawPanel() {
   updateBadgeDot(unread.total);
   const current = panel.getBounds();
   if (Object.keys(placement.bounds).some((key) => current[key] !== placement.bounds[key])) panel.setBounds(placement.bounds);
-  applyPanelMaterial(placement.bounds);
+  // 목록(수천 개)은 바뀌었을 때만 보냅니다. 그대로면 null을 보내 패널이 가진 목록을 그대로 쓰게 합니다.
+  const itemsKey = mode === 'list' ? `${view.version}|${group}|${unread.signature}` : '';
+  const sameItems = mode === 'list' && itemsKey === sentItems;
+  sentItems = itemsKey;
   panel.webContents.send('panel:view', {
-    items:mode === 'list' ? view.groups[group].map((item) => ({...item, fresh:unread.keys.has(recordKey(item))})) : [],
+    items:sameItems ? null : mode === 'list' ? view.groups[group].map((item) => ({...item, fresh:unread.keys.has(recordKey(item))})) : [],
     today:specialPick ?? currentPick(view), pickCount:specialPick ? 0 : view.candidates.length, bubbleAction,
     usageText:usageSummary(), toolPick:view.toolPick, version:view.version, timerMinutes,
     lessonDate:view.selectedDate, date:view.date, week:mode === 'list' && group === 'date' ? view.week : [],
@@ -496,7 +501,7 @@ function drawPanel() {
     myGrade:settings.myGrade, favoriteCount:settings.favorites.length,
     bubble:mode === 'bubble' ? { direction:placement.direction, align:placement.align, tail:placement.tail, tailAt:placement.tailAt } : null,
     greeting:greeting(), weather:weatherView(), snow:snowActive(),
-    snowDay:Boolean(weatherInfo?.snowing) || Date.now() < snowPreviewUntil, acrylic:panelAcrylic,
+    snowDay:Boolean(weatherInfo?.snowing) || Date.now() < snowPreviewUntil,
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
     categoryOrder:mode === 'list' && group === 'blog' ? custom.orderCategories(models.categoryOrder, settings.categoryPrefs) : [],
@@ -805,10 +810,10 @@ function openShare(itemTitle, url) {
 }
 
 function openShareMany(heading, items) {
-  const data = { title:heading, url:'', many:items.map((item) => {
-    const url = shareUrl(item);
-    return { title:item.title, url, qr:qrImage(url) };
-  }) };
+  const many = items.map((item) => ({ title:item.title, url:shareUrl(item) })).filter(({ url }) => url)
+    .map((entry) => ({ ...entry, qr:qrImage(entry.url) }));
+  if (!many.length) return;
+  const data = { title:heading, url:'', many };
   if (shareWindow && !shareWindow.isDestroyed()) { shareWindow.close(); shareWindow = null; }
   const display = screen.getDisplayMatching(badge.getBounds());
   shareWindow = new BrowserWindow({
@@ -911,6 +916,7 @@ function openItem(id) {
   if (opened) { updateSettings({seen:opened}); refreshBadgeDot(); }
   const minutes = group === 'songs' && mode === 'list' ? timerMinutes : 0;
   if (item.video || item.playlist) returnRoute = mode === 'list' ? {group,id} : null;
+  const campaign = mode === 'list' ? ({계기교육:'occasion',교과교육:'subject'}[group] ?? group) : 'today';
   hidePanel();
   if (item.video || item.playlist) {
     openVideo(item,resume,minutes);
@@ -918,7 +924,6 @@ function openItem(id) {
   }
   let source;
   try { source = new URL(item.source); } catch { return; }
-  const campaign = mode === 'list' ? ({계기교육:'occasion',교과교육:'subject'}[group] ?? group) : 'today';
   if (item.app) {
     openAppLink(withUtm(source.href,'desktop',campaign));
     return;
@@ -1369,6 +1374,7 @@ function openSettings() {
   current.on('closed', () => { if (settingsWindow === current) settingsWindow = null; });
   // 저장하지 않은 설정이 있으면 닫기 전에 묻습니다.
   current.webContents.on('will-prevent-unload', (event) => {
+    if (quitting) { event.preventDefault(); return; } // 끝내는 중(자동 업데이트 포함)에는 묻지 않고 닫습니다.
     const choice = dialog.showMessageBoxSync(current, { type:'none', title, buttons:['저장하지 않고 닫기','계속 고치기'], defaultId:1, cancelId:1, noLink:true,
       message:'저장하지 않은 설정이 있어요.', detail:"바꾼 설정을 적용하려면 '계속 고치기'를 누른 뒤 아래 '저장'을 눌러 주세요." });
     if (choice === 0) event.preventDefault();
@@ -1581,6 +1587,7 @@ async function askToInstall(manual = false) {
   if (!manual && settings.updateLater?.version === updateInfo.version && settings.updateLater?.date === today) return;
   if (!manual && updateBusy()) return; // 30분마다 다시 봅니다.
   if (!manual && Date.now() < updateAskAfter) return;
+  if (mode === 'bubble' && bubbleUpdate) return;
   // 윈도우 경고음이 나는 알림 창 대신, 로고 옆 말풍선으로 묻습니다(부드러운 알림음).
   if (mode === 'bubble') hidePanel();
   showPanel('bubble', '', { update:true });
@@ -1734,6 +1741,7 @@ function loadPage(win, file, tries = 0) {
 
 function makePanel() {
   panelReady = false;
+  sentItems = '';
   ipcMain.removeAllListeners('panel:command');
   panel = new BrowserWindow({
     title, width:420, height:480, icon:logoIcon(theme()), show:false, frame:false, transparent:true,
@@ -1751,6 +1759,7 @@ function makePanel() {
     if (event.sender !== panel.webContents || event.senderFrame !== panel.webContents.mainFrame) return;
     if (action === 'ready') {
       panelReady = true;
+      sentItems = '';
       if (mode) showPanel(mode,notice);
     }
     if (action === 'close') hidePanel();
@@ -1891,6 +1900,7 @@ function makeBadge() {
     if (!first) return;
     // 부팅 직후에는 PC가 가장 바쁘므로 말풍선·안내를 45초 늦춥니다.
     setTimeout(notifyToday, 650 + loginDelay);
+    if (smokeFile) return; // 실행 확인 중에는 처음 안내 창을 띄우지 않습니다.
     setTimeout(() => { if (!settings.onboarded) openWelcome(); else askStartup(); }, 1500 + loginDelay);
   });
   loadPage(badge, 'badge.html');
@@ -1944,6 +1954,28 @@ function makeBadge() {
       dragging = null;
     }
   });
+}
+
+async function runSmokeTest() {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const result = { ok:false, version:app.getVersion(), electron:process.versions.electron };
+  try {
+    for (let tries = 0; tries < 180 && !(badgeReady && panelReady); tries++) await wait(250);
+    result.badge = badgeReady;
+    result.panel = panelReady;
+    const view = todayView();
+    result.items = view.items.size;
+    result.today = Boolean(view.candidates.length);
+    showPanel('menu');
+    await wait(2000);
+    result.menuButtons = await panel.webContents.executeJavaScript("document.querySelectorAll('.big-tabs button').length");
+    result.menuDrawn = await panel.webContents.executeJavaScript("document.documentElement.dataset.mode === 'menu' && document.getElementById('greet-text').textContent.length > 0");
+    result.word = Boolean(todayWord(view.date));
+    result.ok = result.badge && result.panel && result.items > 0 && result.menuButtons >= 3 && result.menuDrawn;
+  } catch (error) { result.error = String(error?.stack ?? error); }
+  try { fs.writeFileSync(smokeFile, JSON.stringify(result, null, 1)); } catch (error) { log.error('smoke result not written', error.message); }
+  quitting = true;
+  app.exit(result.ok ? 0 : 1);
 }
 
 // 버전 넘겨받기: 새 버전을 실행했는데 옛 버전이 켜져 있으면, 옛 버전이 스스로 꺼지고 새 버전이 이어받습니다.
@@ -2010,7 +2042,7 @@ function startApp() {
     settings.dockEdges = settings.dockEdges !== false;
     if (!validRegion(settings.region)) settings.region = null;
     settings.snowEffect = settings.snowEffect !== false;
-    settings.acrylic = settings.acrylic !== false;
+    delete settings.acrylic; // 0.12의 반투명 설정(지금은 쓰지 않음)
     if (!settings.morningSong || typeof settings.morningSong !== 'object' || !morningTimes.includes(settings.morningSong.time)) {
       settings.morningSong = { enabled:Boolean(settings.morningSong?.enabled), time:520 };
     }
@@ -2068,6 +2100,7 @@ function startApp() {
       }
       if (!mode) notifyToday();
     }, 60000);
+    if (smokeFile) { runSmokeTest(); return; }
     setupAutoUpdater();
     // 켜지자마자(윈도우 시작 후 잠시 뒤) 오늘의 첫 말풍선: 선생님의 한 마디
     setTimeout(() => { if (!mode) notifyToday(); }, 3500 + loginDelay);

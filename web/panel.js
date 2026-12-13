@@ -630,6 +630,8 @@ function replyText(count) {
 
 function applyView(next) {
   const previous = view;
+  // 목록이 그대로면 앱이 null을 보냅니다 — 가지고 있던 목록을 그대로 씁니다.
+  if (next.items === null) next.items = previous?.items ?? [];
   view = next;
   const listing = view.mode === 'list';
   const menu = view.mode === 'menu';
@@ -771,6 +773,8 @@ function applyView(next) {
     list.scrollTop = 0;
     expandedIds.clear();
   }
+  // 메뉴로 돌아갔다가 다른 목록을 열면 앞서 적은 검색어는 지웁니다(탭끼리 옮길 때는 그대로 둠).
+  if (listing && !newSession && previous?.mode !== 'list') query.value = '';
   if (typeof view.search === 'string') query.value = view.search;
   if (differentView || changedDate) limit = 48;
   if (listing && (differentView || typeof view.search === 'string' || view.version !== previous?.version

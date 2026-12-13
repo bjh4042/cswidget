@@ -20,22 +20,4 @@ function roundedShape(size, { inset = 4, radiusRatio = 0.26, grow = 2 } = {}) {
   return rects;
 }
 
-// 반투명(아크릴) 메뉴 창: 말풍선 몸통(둥근 사각형)만 남기고 바깥 여백을 잘라 냅니다.
-function roundedRectShape(width, height, inset, radius) {
-  const left = inset.left, top = inset.top;
-  const w = Math.max(1, width - inset.left - inset.right);
-  const h = Math.max(1, height - inset.top - inset.bottom);
-  const r = Math.min(radius, w / 2, h / 2);
-  const rows = Math.ceil(r);
-  const rects = [];
-  for (let row = 0; row < rows; row++) {
-    const dy = r - row - 0.5;
-    const cut = Math.max(0, Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))));
-    rects.push({ x:left + cut, y:top + row, width:Math.max(1, w - cut * 2), height:1 });
-    rects.push({ x:left + cut, y:top + h - 1 - row, width:Math.max(1, w - cut * 2), height:1 });
-  }
-  if (h - rows * 2 > 0) rects.push({ x:left, y:top + rows, width:w, height:h - rows * 2 });
-  return rects;
-}
-
-module.exports = { roundedShape, roundedRectShape };
+module.exports = { roundedShape };
