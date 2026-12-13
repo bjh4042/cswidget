@@ -60,7 +60,7 @@ test('자료 링크: 본문에 걸린 다른 사이트(네이버 블로그·비�
   <div class="another_category"><a href="https://padlet.com/other/post">다른 글의 패들렛</a></div>`;
   const list = parseMaterials(page);
   assert.deepEqual(list.map(({ name, detail }) => `${name} | ${detail}`), [
-    '산타 우체통과 마니또(7기 박수빈) - Google Drive | 구글 드라이브 자료',
+    '산타 우체통과 마니또(7기 박수빈) | 구글 드라이브 자료',
     '네이버 블로그 | 네이버 블로그',
     '샘보드 참여하기 | 비바샘',
     '연수 바로가기 | 아이스크림',

@@ -11,7 +11,7 @@ const linkHosts = [
   ['blog.naver.com', '네이버 블로그'], ['naver.me', '네이버 링크'], ['notion.so', '노션'], ['notion.site', '노션'],
   ['vivasam.com', '비바샘'], ['i-scream.co.kr', '아이스크림'], ['indischool.com', '인디스쿨'], ['zep.us', 'ZEP'],
   ['band.us', '밴드'], ['allo.io', '알로'], ['figma.com', '피그마'], ['genially.com', '지니얼리'], ['quizn.show', '퀴즈앤'],
-  ['kahoot.it', '카훗'], ['thinkerbell.co.kr', '띵커벨'], ['classting.com', '클래스팅'], ['chamssaem.kr', '참코딩 수업 앱']
+  ['kahoot.it', '카훗'], ['tkbell.co.kr', '띵커벨'], ['teacherville.co.kr', '티처빌'], ['coolschool.co.kr', '쿨스쿨'], ['classting.com', '클래스팅'], ['chamssaem.kr', '참코딩 수업 앱']
 ];
 // 자료가 아닌 링크: 영상(유튜브), 블로그 안쪽 이동, 이미지·첨부 서버, SNS·공유 단추, 저작권 표시
 const skipHosts = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'chamssaem.com', 'tistory.com', 'kakaocdn.net', 'daumcdn.net',
@@ -85,8 +85,9 @@ function parseMaterials(html, { files:fileLimit = 40, links:linkLimit = 12 } = {
     const host = url.hostname.replace(/^www\./, '');
     // 링크 미리보기 카드(opengraph)면 그 제목을, 아니면 링크 글자를 이름으로 씁니다(주소 그대로면 쓰지 않음).
     const card = /class\s*=\s*["']og-title["'][^>]*>([\s\S]*?)<\/p>/i.exec(match[3]);
-    const title = card ? plain(card[1]) : text;
-    const named = title && !/^https?:\/{1,2}/i.test(title) && title.length <= 80 ? title : '';
+    // 'OO - Google Drive'의 꼬리말은 떼고, '로드 중' 같은 빈 제목은 쓰지 않습니다.
+    const title = (card ? plain(card[1]) : text).replace(/\s+-\s+Google\s*(Drive|드라이브|Docs|문서|Slides|프레젠테이션|Sheets|스프레드시트|Forms|설문지)\s*$/i, '').trim();
+    const named = title && !/^https?:\/{1,2}/i.test(title) && !/로드 중|loading/i.test(title) && title.length <= 80 ? title : '';
     const key = linkKey(url);
     const previous = found.get(key);
     if (!previous) found.set(key, { kind:'link', name:named || (known ? label : host), detail:known ? label : `${label} · ${host}`, host:url.hostname, url:url.href, named:Boolean(named) });
