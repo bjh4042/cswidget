@@ -168,7 +168,8 @@ function apply(incoming, local = false) {
   const state = merged(saved);
   renderSaveBar();
   document.documentElement.dataset.theme = state.theme;
-  fill(el('morningSong'), [['off', '끄기'], ...state.options.morningTimes]);
+  fill(el('morningHour'), state.options.morningHours);
+  fill(el('morningMinute'), state.options.morningMinutes);
   fill(el('quietStart'), state.options.quietStarts);
   fill(el('quietEnd'), state.options.quietEnds);
   fill(el('fontScale'), state.options.fontScales);

@@ -44,7 +44,10 @@ function applyColorAll() {
   drawPanel();
 }
 const fontScales = [[0.9,'작게'],[1,'보통'],[1.15,'크게'],[1.3,'아주 크게']];
-const morningTimes = [510, 520, 530, 540];
+// 아침 노래 시각: 시(6~17시)와 분(10분 단위)을 따로 고릅니다.
+const morningHours = [6,7,8,9,10,11,12,13,14,15,16,17];
+const morningMinutes = [0,10,20,30,40,50];
+const validMorningTime = (value) => Number.isInteger(value) && morningHours.includes(Math.floor(value / 60)) && morningMinutes.includes(value % 60);
 const quietStarts = [510, 520, 540];
 const quietEnds = [730, 780, 830, 870, 890, 940, 990];
 let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:'daily', quiet:false,
@@ -614,8 +617,9 @@ function weekday(date) {
 function morningDue(date) {
   const morning = settings.morningSong;
   if (!morning?.enabled || settings.lastMorning === date || weekday(date) > 4) return false;
+  // 정한 시각부터 3시간 안에 컴퓨터를 쓰고 있으면 권합니다(그 뒤에는 그날은 넘어감).
   const minute = koreaMinutes();
-  return minute >= morning.time && minute < 720;
+  return minute >= morning.time && minute < morning.time + 180;
 }
 
 function morningPick(view, date) {
@@ -670,7 +674,16 @@ function bubbleChoice(view, date) {
 function notifyToday() {
   if (!site || !badgeReady || !badge.isVisible() || mode || players.video.win || quietActive()) return;
   const date = models.koreaDate();
-  if (settings.lastBubble === date || settings.snoozedDate === date || (settings.snoozedUntil && settings.snoozedUntil >= date)) return;
+  if (settings.snoozedDate === date || (settings.snoozedUntil && settings.snoozedUntil >= date)) return;
+  // 아침 노래 시각이 되면, 그날 첫 말풍선을 이미 보았어도 노래는 따로 한 번 권합니다.
+  if (settings.lastBubble === date) {
+    if (!morningDue(date)) return;
+    const view = todayView();
+    const pick = morningPick(view, date);
+    updateSettings({lastMorning:date});
+    if (pick) showPanel('bubble', '♪ 아침 노래 틀까요?', { pick, action:{label:'노래 더 보기',group:'songs'} });
+    return;
+  }
   const firstToday = settings.lastWord !== date;
   const minute = koreaMinutes();
   if (!firstToday && (minute < 420 || minute >= 720)) return;
@@ -1249,7 +1262,8 @@ function settingsState() {
     theme:theme(), windows, version:app.getVersion(), screens:screen.getAllDisplays().length, logoVisible:Boolean(badge?.isVisible()),
     values:{
       myGrade:settings.myGrade, alertMode:settings.alertMode === 'off' ? 'off' : 'daily',
-      morningSong:settings.morningSong?.enabled ? settings.morningSong.time : 'off',
+      morningSong:Boolean(settings.morningSong?.enabled),
+      morningHour:Math.floor(settings.morningSong.time / 60), morningMinute:settings.morningSong.time % 60,
       quiet:settings.quiet, quietStart:settings.quietStart, quietEnd:settings.quietEnd, hideBadgeInQuiet:settings.hideBadgeInQuiet,
       fontScale:settings.fontScale, size:settings.size, logoTheme:settings.theme, dockEdges:settings.dockEdges, onTop:settings.onTop,
       playerDisplay:settings.playerDisplay, snowEffect:settings.snowEffect, region:settings.region?.label ?? '',
@@ -1259,7 +1273,8 @@ function settingsState() {
       classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false, colorTheme:settings.colorTheme
     },
     options:{
-      morningTimes:morningTimes.map((value) => [value, clockLabel(value)]), quietStarts:quietStarts.map((value) => [value, clockLabel(value)]),
+      morningHours:morningHours.map((value) => [value, `${value < 12 ? '오전' : '오후'} ${value <= 12 ? value : value - 12}시`]),
+      morningMinutes:morningMinutes.map((value) => [value, `${String(value).padStart(2, '0')}분`]), quietStarts:quietStarts.map((value) => [value, clockLabel(value)]),
       quietEnds:quietEnds.map((value) => [value, clockLabel(value)]), fontScales,
       classStart:custom.timetableChoices.start.map((value) => [value, clockLabel(value)]),
       classLength:custom.timetableChoices.length.map((value) => [value, `${value}분`]),
@@ -1280,8 +1295,9 @@ function settingsState() {
 const settingHandlers = {
   myGrade:(value) => [0,1,2,3,4,5,6,10,11].includes(value) && updateSettings({myGrade:value}),
   alertMode:(value) => ['daily','off'].includes(value) && updateSettings({alertMode:value}),
-  morningSong:(value) => value === 'off' ? updateSettings({morningSong:{...settings.morningSong,enabled:false}})
-    : morningTimes.includes(value) && updateSettings({morningSong:{enabled:true,time:value}}),
+  morningSong:(value) => updateSettings({morningSong:{...settings.morningSong, enabled:value === true}}),
+  morningHour:(value) => setMorningTime(value * 60 + settings.morningSong.time % 60),
+  morningMinute:(value) => setMorningTime(Math.floor(settings.morningSong.time / 60) * 60 + value),
   quiet:(value) => { updateSettings({quiet:value === true}); applyQuietBadge(); if (value && quietActive() && mode === 'bubble') hidePanel(); },
   quietStart:(value) => quietStarts.includes(value) && (updateSettings({quietStart:value}), applyQuietBadge()),
   quietEnd:(value) => quietEnds.includes(value) && (updateSettings({quietEnd:value}), applyQuietBadge()),
@@ -1322,6 +1338,11 @@ const settingHandlers = {
   }
 };
 let shortcutError = '';
+function setMorningTime(time) {
+  if (!validMorningTime(time)) return;
+  // 시각을 바꾸면 오늘 아직 안 들었을 때 새 시각에 다시 권할 수 있게 합니다.
+  updateSettings({morningSong:{ enabled:settings.morningSong.enabled, time }, lastMorning:settings.lastMorning === models.koreaDate() && koreaMinutes() < time ? '' : settings.lastMorning});
+}
 function setTimetable(key, value) {
   if (!custom.timetableChoices[key].includes(value)) return;
   updateSettings({timetable:custom.cleanTimetable({ ...settings.timetable, [key]:value })});
@@ -2043,7 +2064,7 @@ function startApp() {
     if (!validRegion(settings.region)) settings.region = null;
     settings.snowEffect = settings.snowEffect !== false;
     delete settings.acrylic; // 0.12의 반투명 설정(지금은 쓰지 않음)
-    if (!settings.morningSong || typeof settings.morningSong !== 'object' || !morningTimes.includes(settings.morningSong.time)) {
+    if (!settings.morningSong || typeof settings.morningSong !== 'object' || !validMorningTime(settings.morningSong.time)) {
       settings.morningSong = { enabled:Boolean(settings.morningSong?.enabled), time:520 };
     }
     configureStartup();

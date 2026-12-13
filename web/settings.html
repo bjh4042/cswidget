@@ -22,7 +22,10 @@
     <p class="hint">오늘 바구니 · 아침 노래 · 이번 주 꾸러미 · 새 영상 중 하나만 알려 줘요.</p>
     <div class="row"><label for="chime">말풍선 알림음</label><input type="checkbox" id="chime" data-key="chime" role="switch"></div>
     <p class="hint">새 버전 · 그날 첫 말풍선이 뜰 때 맑은 두 음(솔·도)이 울려요. 켜면 한 번 들려 드려요.</p>
-    <div class="row"><label for="morningSong">아침 노래 (평일)</label><select id="morningSong" data-key="morningSong" data-number-or="off"></select></div>
+    <div class="row"><label for="morningSong">아침 노래 (평일)</label><input type="checkbox" id="morningSong" data-key="morningSong" role="switch"></div>
+    <div class="row sub-row" data-needs="morningSong"><label for="morningHour">노래 시각</label>
+      <span class="pair"><select id="morningHour" data-key="morningHour" data-number aria-label="시"></select><select id="morningMinute" data-key="morningMinute" data-number aria-label="분"></select></span></div>
+    <p class="hint sub-hint" data-needs="morningSong">정한 시각이 되면 말풍선으로 차곡차곡 노래를 권해요. 그날 첫 인사를 이미 받았어도 노래는 따로 한 번 알려 드려요.</p>
     <div class="row"><label for="quiet">수업 시간엔 조용히</label><input type="checkbox" id="quiet" data-key="quiet" role="switch"></div>
     <p class="hint" data-needs="!quiet">켜면 수업 중에는 말풍선을 띄우지 않고, 쉬는 시간에 알려 줘요.</p>
     <div class="row sub-row" data-needs="quiet"><label for="quietKind">정하는 방법</label>
