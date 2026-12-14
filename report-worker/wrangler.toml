@@ -1,0 +1,9 @@
+name = "chamssaem-lesson-kit-report"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+PADLET_BOARD_ID = "s026dd245f4x2yvlob39"
+ERROR_SECTION = "오류"
+IDEA_SECTION = "제보"

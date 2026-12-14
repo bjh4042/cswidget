@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<title>문제 알리기 · 의견 보내기</title>
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="report.css">
+<link rel="stylesheet" href="colors.css">
+<script defer src="report.js"></script>
+</head>
+<body class="decor">
+<main>
+  <header><img src="assets/logo.png" alt="" class="logo"><div><h1>문제 알리기 · 의견 보내기</h1><p class="sub">보내 주신 내용은 참쌤스쿨 패들렛에 올라가요.</p></div></header>
+  <form id="form">
+    <fieldset class="kinds" aria-label="종류">
+      <label><input type="radio" name="kind" value="bug" checked><span>🐞 오류</span></label>
+      <label><input type="radio" name="kind" value="idea"><span>💡 개선 제안</span></label>
+      <label><input type="radio" name="kind" value="other"><span>💬 기타</span></label>
+    </fieldset>
+    <label class="field"><span id="text-label">어떤 문제가 있었나요?</span>
+      <textarea id="text" rows="7" maxlength="2000" required placeholder="예) 영상 창에서 '모두 받기'를 누르면 아무 일도 일어나지 않아요."></textarea>
+      <small id="count" class="count">0 / 2000</small></label>
+    <label class="field"><span>답장 받을 연락처 <em>(적고 싶을 때만)</em></span>
+      <input id="contact" type="text" maxlength="80" placeholder="이메일이나 인스타그램 아이디"></label>
+    <label class="check"><input type="checkbox" id="details" checked><span>진단 정보 함께 보내기 <em>(버전 · 윈도우 · 최근 오류 기록. 이름·파일 경로는 지우고 보내요)</em></span></label>
+    <p class="hint warn">학생 이름 같은 개인정보는 적지 말아 주세요. 패들렛은 다른 선생님도 볼 수 있어요.</p>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </form>
+</main>
+<footer class="save-bar">
+  <button type="button" id="board" class="link small">패들렛에서 보기 ↗</button>
+  <span></span>
+  <button type="button" id="cancel" class="quiet">닫기</button>
+  <button type="submit" form="form" id="send" class="save" disabled>보내기</button>
+</footer>
+</body>
+</html>

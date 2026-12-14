@@ -58,7 +58,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
   region:null, snowEffect:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
   used:[], alertLog:{ date:'', list:[] }, periodNotified:[], busyQuiet:true,
-  chime:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
+  chime:true, autoReport:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
 let mode = '';
@@ -112,13 +112,17 @@ const log = createLog(path.join(app.getPath('userData'), 'logs'));
 let crashShown = false;
 process.on('uncaughtException', (error) => {
   log.error('uncaught', error);
+  try { autoReport('main', error); } catch { /* 보내기 실패는 무시 */ }
   try { flushSettings(); } catch { /* 설정 경로가 아직 없을 수 있음 */ }
   if (!crashShown && app.isReady()) {
     crashShown = true;
-    dialog.showErrorBox(title, `예상하지 못한 오류가 생겼어요.\n로고 오른쪽 클릭 → 설정 → 문제 정보 복사로 내용을 보내 주세요.\n\n${error.message}`);
+    dialog.showErrorBox(title, `예상하지 못한 오류가 생겼어요.\n오류 내용은 참쌤스쿨에 자동으로 알려 드렸어요. 더 알려 주실 내용은 로고 오른쪽 클릭 → 설정 → 문제 알리기로 보내 주세요.\n\n${error.message}`);
   }
 });
-process.on('unhandledRejection', (reason) => log.error('unhandled rejection', reason instanceof Error ? reason : String(reason)));
+process.on('unhandledRejection', (reason) => {
+  log.error('unhandled rejection', reason instanceof Error ? reason : String(reason));
+  try { autoReport('main', reason); } catch { /* 보내기 실패는 무시 */ }
+});
 app.on('render-process-gone', (_event, _contents, details) => log.error('renderer gone', details));
 app.on('child-process-gone', (_event, details) => log.warn('child process gone', details));
 
@@ -1396,7 +1400,8 @@ function settingsState() {
       startup:startup ? startup.registered && startup.approved : null,
       quietKind:settings.quietKind, classStart:settings.timetable.start, classLength:settings.timetable.length,
       classRest:settings.timetable.rest, lunchAfter:settings.timetable.lunchAfter, lunchLength:settings.timetable.lunch,
-      classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false, colorTheme:settings.colorTheme
+      classCount:settings.timetable.count, startView:settings.startView, chime:settings.chime !== false, colorTheme:settings.colorTheme,
+      autoReport:settings.autoReport !== false
     },
     options:{
       morningHours:morningHours.map((value) => [value, `${value < 12 ? '오전' : '오후'} ${value <= 12 ? value : value - 12}시`]),
@@ -1455,6 +1460,7 @@ const settingHandlers = {
   colorTheme:(value) => { if (!colorThemes.some(([id]) => id === value)) return; updateSettings({colorTheme:value}); applyColorAll(); },
   chime:(value) => { updateSettings({chime:value === true}); if (value === true) previewChime(); },
   busyQuiet:(value) => updateSettings({busyQuiet:value === true}),
+  autoReport:(value) => updateSettings({autoReport:value === true}),
   startView:(value) => custom.startViews.some(([id]) => id === value) && updateSettings({startView:value}),
   shortcut:(value) => {
     shortcutError = '';
@@ -1478,36 +1484,109 @@ function setTimetable(key, value) {
 const settingActions = {
   region:() => openWelcome('region'), snow:() => previewSnow(), logo:() => toggleClassMode(), usage:() => showUsage(),
   welcome:() => openWelcome(), diagnostics:() => copyDiagnostics(), logs:() => shell.openPath(log.directory),
-  about:() => showAbout(), update:() => runUpdateCheck(true), report:() => reportProblem()
+  about:() => showAbout(), update:() => runUpdateCheck(true), report:() => openReport('bug'), idea:() => openReport('idea')
 };
 
-// 8번: 문제 알리기 — 구글 폼. 버전·Windows·최근 오류 기록을 클립보드에 복사한 뒤 폼을 엽니다(개인정보 없음).
-// 폼 주소는 저장소의 remote-config.json(reportUrl)에 적으면 다음 날 새벽 목록과 함께 모든 앱에 퍼집니다.
-function reportForm() {
-  const url = String(site?.feeds.config?.().reportUrl ?? packageInfo.chamssaem?.reportUrl ?? '');
-  return /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)/.test(url) ? url : '';
+// ── 문제 알리기 · 의견 보내기(패들렛) ─────────────────────────────
+// 제보는 중계 서버(reportEndpoint, Cloudflare Workers)를 거쳐 패들렛에 올라갑니다. 패들렛 API 키는 서버에만 있습니다.
+// 서버 주소와 패들렛 주소는 remote-config.json → 매일 받는 목록(feed.json)으로 내려오므로 새 버전 없이 바꿀 수 있습니다.
+let reportWindow = null;
+function reportConfig() {
+  const config = site?.feeds.config() ?? {};
+  const endpoint = /^https:\/\/[a-z0-9.-]+\.workers\.dev\/report$/i.test(config.reportEndpoint ?? '') ? config.reportEndpoint : '';
+  const board = /^https:\/\/padlet\.com\/[\w-]+\/[\w-]+$/i.test(config.reportBoardUrl ?? '') ? config.reportBoardUrl : '';
+  return { endpoint, board };
 }
-function reportProblem() {
-  let recent = '';
-  try {
-    const text = fs.readFileSync(path.join(log.directory, 'main.log'), 'utf8');
-    recent = text.split(/\r?\n/).filter((line) => /warn|error|fail/i.test(line)).slice(-12).join('\n')
-      .replace(/[A-Z]:\\Users\\[^\\\s]+/gi, 'C:\\Users\\…').slice(0, 2500);
-  } catch { /* 기록 없음 */ }
-  clipboard.writeText([
-    `수업서랍 ${app.getVersion()} · Windows ${process.getSystemVersion?.() ?? ''} · 화면 ${screen.getAllDisplays().length}개`,
-    `글자 크기 ${settings.fontScale} · 학년 ${gradeLabel(settings.myGrade) || '-'}`, '최근 기록:', recent || '(없음)'
-  ].join('\n'));
-  const form = reportForm();
-  if (!form) {
-    dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'문제 알리기 창은 곧 열릴 예정이에요.',
-      detail:'문제 정보(버전·최근 기록)를 복사해 두었어요. 수업서랍을 알려 준 분께 메시지로 붙여 넣어 보내 주세요.' });
-    return;
-  }
-  dialog.showMessageBox({ type:'none', title, buttons:['폼 열기'], message:'문제 정보를 복사해 두었어요.',
-    detail:"열리는 폼에 어떤 문제였는지 적고, '문제 정보' 칸에 붙여 넣기(Ctrl+V) 해 주세요." })
-    .then(() => shell.openExternal(form));
+// 진단 정보에서 컴퓨터 사용자 이름·파일 경로를 지웁니다.
+function scrub(text) {
+  return String(text ?? '')
+    .replace(/[A-Z]:\\Users\\[^\\\s"']+/gi, 'C:\\Users\\…')
+    .replace(/\/(Users|home)\/[^/\s"']+/g, '/$1/…')
+    .replace(/file:\/\/\/[^\s"')]+/gi, (match) => `file:///…/${match.split(/[\\/]/).pop()}`)
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(메일 주소)');
 }
+function postReport(report) {
+  const { endpoint } = reportConfig();
+  if (!endpoint) return Promise.resolve({ ok:false, status:0 });
+  return new Promise((resolve) => {
+    const body = JSON.stringify({ ...report, version:app.getVersion(), system:`Windows ${process.getSystemVersion?.() ?? ''} · ${process.arch}` });
+    const request = net.request({ url:endpoint, method:'POST', redirect:'error' });
+    const timer = setTimeout(() => { request.abort(); resolve({ ok:false, status:0 }); }, 15000);
+    request.setHeader('content-type', 'application/json');
+    request.setHeader('user-agent', `ChamssaemLessonKit/${app.getVersion()} (Windows)`);
+    request.on('response', (response) => {
+      response.on('data', () => {});
+      response.on('end', () => { clearTimeout(timer); resolve({ ok:response.statusCode === 200, status:response.statusCode }); });
+    });
+    request.on('error', () => { clearTimeout(timer); resolve({ ok:false, status:0 }); });
+    request.end(body);
+  });
+}
+function openReport(kind = 'bug') {
+  if (reportWindow && !reportWindow.isDestroyed()) { reportWindow.show(); reportWindow.focus(); return; }
+  reportWindow = new BrowserWindow({
+    title:`${title} 문제 알리기`, icon:logoIcon(theme()), width:520, height:640, minWidth:440, minHeight:520, minimizable:false,
+    maximizable:false, fullscreenable:false, show:false, autoHideMenuBar:true, backgroundColor:theme() === 'dark' ? '#161c1a' : '#ffffff',
+    webPreferences:webWindowOptions(path.join(__dirname,'report-preload.cjs'))
+  });
+  localWindow(reportWindow);
+  const current = reportWindow;
+  current.reportKind = kind;
+  current.once('ready-to-show', () => current.show());
+  current.on('closed', () => { if (reportWindow === current) reportWindow = null; });
+  loadPage(current, 'report.html');
+}
+const fromReport = (event) => reportWindow && !reportWindow.isDestroyed() && event.sender === reportWindow.webContents;
+ipcMain.handle('report:info', (event) => {
+  if (!fromReport(event)) return null;
+  const { endpoint, board } = reportConfig();
+  return { ready:Boolean(endpoint), board:Boolean(board), kind:reportWindow.reportKind };
+});
+let lastManualReport = 0;
+ipcMain.handle('report:send', async (event, report) => {
+  if (!fromReport(event)) return { ok:false };
+  const kind = ['bug','idea','other'].includes(report?.kind) ? report.kind : 'other';
+  const text = String(report?.text ?? '').trim().slice(0, 2000);
+  if (text.length < 5) return { ok:false, message:'다섯 글자 이상 적어 주세요.' };
+  if (Date.now() - lastManualReport < 20000) return { ok:false, message:'방금 보냈어요. 잠시 뒤에 다시 보내 주세요.' };
+  const result = await postReport({ kind, text, contact:String(report.contact ?? '').trim().slice(0, 80),
+    details:kind === 'bug' && report.details === true ? scrub(diagnostics()).slice(-2800) : '' });
+  if (result.ok) { lastManualReport = Date.now(); log.info(`report sent (${kind})`); return { ok:true }; }
+  if (!reportConfig().endpoint) return { ok:false, message:'제보 받는 곳이 아직 준비되지 않았어요. 패들렛에서 직접 글을 써 주세요.' };
+  if (result.status === 429) return { ok:false, message:'제보가 많이 몰렸어요. 잠시 뒤에 다시 보내 주세요.' };
+  return { ok:false, message:'보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.' };
+});
+ipcMain.on('report:action', (event, name) => {
+  if (!fromReport(event)) return;
+  if (name === 'board') { const { board } = reportConfig(); if (board) shell.openExternal(board); }
+  if (name === 'close') reportWindow.close();
+});
+
+// 오류는 자동으로: 같은 오류는 하루 한 번, 하루 최대 5건. 설정 → 도움에서 끌 수 있습니다.
+const autoReported = new Set();
+function autoReport(where, error) {
+  if (settings?.autoReport === false || !app.isReady() || smokeFile || !app.isPackaged) return;
+  const message = scrub(error?.stack ?? error?.message ?? String(error)).slice(0, 1500);
+  if (!message || /net::ERR_|ERR_INTERNET_DISCONNECTED|ENOTFOUND|ETIMEDOUT|ECONNRESET|Failed to load resource/i.test(message)) return;
+  const today = models?.koreaDate?.() ?? new Date().toISOString().slice(0, 10);
+  const signature = `${today}|${where}|${message.split('\n')[0].replace(/\d+/g, '#').slice(0, 160)}`;
+  const sentToday = [...autoReported].filter((entry) => entry.startsWith(today)).length;
+  if (autoReported.has(signature) || sentToday >= 5) return;
+  autoReported.add(signature);
+  postReport({ kind:'auto', text:`[${where}] ${message}`, details:scrub(log.tail(15).join('\n')).slice(-2000) })
+    .then((result) => log.info(`auto report ${result.ok ? 'sent' : `not sent (${result.status})`}`));
+}
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('render-process-gone', (_e, details) => { if (details.reason !== 'clean-exit' && details.reason !== 'killed') autoReport('screen', `화면이 멈췄어요: ${details.reason} (${details.exitCode})`); });
+  contents.on('console-message', (event) => {
+    const level = event.level ?? '';
+    if (level !== 'error') return;
+    const page = (() => { try { return new URL(contents.getURL()).pathname.split('/').pop(); } catch { return ''; } })();
+    // 우리 화면(로컬 페이지)의 스크립트 오류만 보냅니다. 유튜브 등 바깥 페이지 오류는 보내지 않습니다.
+    if (!/\.html$/.test(page) || /^https?:\/\/(?!127\.0\.0\.1|localhost)/.test(contents.getURL())) return;
+    autoReport(page, `${event.message}${event.lineNumber ? ` (줄 ${event.lineNumber})` : ''}`);
+  });
+});
 
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
@@ -1644,6 +1723,7 @@ function showAbout() {
       '참쌤스쿨 블로그, 공식 유튜브, 참코딩 수업 앱, 차곡차곡 노래를 날짜와 학년에 맞춰 추천하는 교사용 도우미입니다.',
       '',
       '■ 개인정보: 이름·학교·연락처 등 개인정보를 모으거나 보내지 않습니다. 회원가입·로그인이 없습니다.',
+      '■ 오류 알리기: 오류가 나면 버전·윈도우·오류 내용만 참쌤스쿨 패들렛에 보냅니다(이름·파일 경로는 지움). 설정 → 도움에서 끌 수 있습니다. 직접 보낸 제보는 적은 내용 그대로 패들렛에 올라갑니다.',
       '■ 통신하는 곳: chamssaem.com(블로그·첨부파일), www.chamssaem.kr(참코딩 앱 목록), YouTube(영상·재생목록)'
         + (settings.region ? ', Open-Meteo(고른 지역의 날씨, 시 단위 좌표만 보냄)' : '')
         + (packageInfo.chamssaem?.updateUrl ? `, 새 버전 확인 주소(${new URL(packageInfo.chamssaem.updateUrl).hostname})` : '') + '.',

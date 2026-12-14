@@ -1,0 +1,72 @@
+# 패들렛 제보 중계 서버(Cloudflare Workers) 배포.
+# 저장소 Settings → Secrets and variables → Actions 에 아래 3개를 넣은 뒤, Actions → report-worker → Run workflow.
+#   CLOUDFLARE_API_TOKEN   Cloudflare 'Edit Cloudflare Workers' 토큰
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare 계정 ID
+#   PADLET_API_KEY         패들렛 API 키
+# 배포가 끝나면 서버 주소를 remote-config.json(reportEndpoint)에 적고, feed를 다시 돌려 설치된 앱에 퍼뜨립니다.
+name: report-worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: report-worker
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 비밀 값 확인
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PADLET_KEY: ${{ secrets.PADLET_API_KEY }}
+        run: |
+          missing=""
+          [ -n "$CF_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CF_ACCOUNT" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$PADLET_KEY" ] || missing="$missing PADLET_API_KEY"
+          if [ -n "$missing" ]; then echo "::error::저장소 비밀 값이 없어요:$missing"; exit 1; fi
+      - name: 배포
+        id: deploy
+        working-directory: report-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PADLET_API_KEY: ${{ secrets.PADLET_API_KEY }}
+        run: |
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          printf '%s' "$PADLET_API_KEY" | npx --yes wrangler@4 secret put PADLET_API_KEY
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          if [ -z "$url" ]; then echo "::error::서버 주소를 찾지 못했어요"; exit 1; fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### 제보 서버: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: 서버 확인(패들렛 보드 읽기)
+        run: |
+          sleep 5
+          result=$(curl -sS "${{ steps.deploy.outputs.url }}/check")
+          echo "$result"
+          echo "패들렛 확인: $result" >> "$GITHUB_STEP_SUMMARY"
+          echo "$result" | grep -q '"ok":true' || { echo "::error::패들렛 보드를 읽지 못했어요. API 키와 보드 ID(wrangler.toml의 PADLET_BOARD_ID)를 확인해 주세요."; exit 1; }
+      - name: 앱 설정에 주소 적기
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "remote-config.json";
+            const config = JSON.parse(fs.readFileSync(file, "utf8"));
+            config.reportEndpoint = process.env.URL + "/report";
+            fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
+          '
+          if git diff --quiet remote-config.json; then echo "주소 그대로"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "제보 서버 주소" remote-config.json
+          git push
+          gh workflow run feed.yml
