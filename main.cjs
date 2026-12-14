@@ -1769,7 +1769,8 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
   autoUpdater.on('update-available', (info) => {
-    updateInfo = { status:'available', version:info.version, notes:releaseSummary(info.releaseNotes), checked:Date.now() };
+    updateInfo = { status:refreshingUpdate ? 'downloading' : 'available', version:info.version, notes:releaseSummary(info.releaseNotes), checked:Date.now(), percent:0 };
+    if (refreshingUpdate) return; // 설치 직전 다시 확인한 것: 묻지 않고 그대로 받습니다.
     const manual = manualCheck;
     manualCheck = false;
     askToInstall(manual);
@@ -1778,6 +1779,7 @@ function setupAutoUpdater() {
     if (updateInfo.status === 'downloading') updateInfo.percent = Math.floor(progress.percent ?? 0);
   });
   autoUpdater.on('update-not-available', () => {
+    if (refreshingUpdate) return; // 설치 직전 다시 확인: 찾아 둔 버전을 그대로 받습니다.
     updateInfo = { status:'latest', version:app.getVersion(), checked:Date.now() };
     if (manualCheck) dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:'최신 버전을 쓰고 있어요.', detail:`지금 버전: ${app.getVersion()}` });
     manualCheck = false;
@@ -1821,10 +1823,15 @@ async function askToInstall(manual = false) {
   showPanel('bubble', '', { update:true });
 }
 let updateAskAfter = 0;
+let refreshingUpdate = false;
 async function installUpdate() {
   if (updateInfo.status !== 'available') return;
   hidePanel();
   updateInfo = { ...updateInfo, status:'downloading', percent:0 };
+  // 받기 직전에 한 번 더 확인해 가장 최신 버전을 받습니다(예전에 찾은 버전보다 더 새 것이 올라왔을 때).
+  refreshingUpdate = true;
+  try { await autoUpdater.checkForUpdates(); } catch (error) { log.warn('update recheck failed:', error.message); }
+  refreshingUpdate = false;
   showPanel('bubble', `새 버전 ${updateInfo.version}을 받고 있어요. 다 받으면 저절로 다시 켜져요.`);
   try { await autoUpdater.downloadUpdate(); } catch (error) { log.warn('download failed:', error.message); }
 }
@@ -1884,7 +1891,8 @@ async function runUpdateCheck(manual = false) {
       if (manual) dialog.showMessageBox({ type:'none', title, buttons:['확인'], message:`새 버전 ${updateInfo.version}을 받는 중이에요 (${updateInfo.percent ?? 0}%).`, detail:'다 받으면 저절로 설치하고 다시 켜져요.' });
       return;
     }
-    if (updateInfo.status === 'available') { askToInstall(manual); return; }
+    // 찾아 둔 새 버전이 10분 넘게 지났으면 다시 확인합니다(그사이 더 새 버전이 올라왔을 수 있음).
+    if (updateInfo.status === 'available' && Date.now() - (updateInfo.checked ?? 0) < 10 * 60 * 1000) { askToInstall(manual); return; }
     manualCheck = manual;
     try { await autoUpdater.checkForUpdates(); } catch (error) { log.warn('update check failed:', error.message); }
     return;
