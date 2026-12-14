@@ -468,6 +468,8 @@ function showDesktopVideo(item) {
   const controls = window.lessonPlayback?.window;
   el('share-watch').hidden = !controls;
   el('present-watch').hidden = !controls || Boolean(item.music);
+  el('mini-watch').hidden = !controls;
+  if (item.token) window.lessonPlayback?.upnext?.(item.token, showUpNext);
   openVideo(item);
   if (!item.music) { showMaterials(item); showFollow(item); }
 }
@@ -475,6 +477,26 @@ function showDesktopVideo(item) {
 // 시안 ③: 영상 아래 '이 글의 자료'
 const fileColors = { hwp:'hwp', hwpx:'hwp', pdf:'pdf', ppt:'ppt', pptx:'ppt', doc:'doc', docx:'doc', xls:'xls', xlsx:'xls', zip:'zip' };
 // 2·3·6번: '이어서' 줄 — 수업 순서 다음 · 다음 편 · 같은 그림책. 수업 화면에서는 '다음 ›' 단추로.
+// 3번: 바구니 영상 이어서 틀기 — 5초 세고 다음 영상
+let upNextTimer = null;
+function hideUpNext() {
+  clearInterval(upNextTimer);
+  upNextTimer = null;
+  el('up-next').hidden = true;
+}
+function showUpNext(next) {
+  hideUpNext();
+  let left = 5;
+  const go = () => { hideUpNext(); window.lessonPlayback.open(next.id); };
+  el('up-next-title').textContent = next.title;
+  const label = () => { el('up-next-label').textContent = `바구니 다음 영상 ${next.order} · ${left}초 뒤에 틀어요`; };
+  label();
+  el('up-next').hidden = false;
+  el('up-next-go').onclick = go;
+  el('up-next-stop').onclick = hideUpNext;
+  upNextTimer = setInterval(() => { left -= 1; if (left <= 0) go(); else label(); }, 1000);
+}
+
 function showFollow(item) {
   const section = el('follow');
   section.hidden = true;
@@ -595,6 +617,13 @@ function showMaterials(item) {
 el('close-watch').addEventListener('click', () => watch.close());
 el('share-watch').addEventListener('click', () => window.lessonPlayback?.window('share'));
 el('present-watch').addEventListener('click', () => window.lessonPlayback?.window('present'));
+// 1번: 작게 띄우기
+el('mini-watch').addEventListener('click', () => window.lessonPlayback?.window('mini'));
+window.lessonPlayback?.mini?.((on) => {
+  document.documentElement.classList.toggle('mini', on);
+  el('mini-watch').textContent = on ? '크게' : '작게 띄우기';
+  el('mini-watch').title = on ? '원래 크기로' : '화면 오른쪽 아래에 작게, 다른 창 위에 띄워요';
+});
 // 6번: 수업 화면 — 모서리 QR, 활동 타이머(벽시계로 세고, 끝나면 '끝!')
 let activityTimer = null;
 function stopActivity() {

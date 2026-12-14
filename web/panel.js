@@ -31,9 +31,9 @@ const number = new Intl.NumberFormat('ko-KR');
 const date = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'numeric',day:'numeric'});
 const weekdays = ['월','화','수','목','금','토','일'];
 // 편의 9번: 탭 10개를 '추천 / 자료 / 내 자료' 세 묶음으로 나눴습니다.
-const sections = { rec:['week','date','계기교육','교과교육','all','newterm'], res:['blog','youtube','tools','songs'], mine:['basket','recent','favorites'] };
+const sections = { rec:['week','date','계기교육','교과교육','all','newterm'], res:['blog','youtube','tools','songs'], mine:['basket','recent','favorites','alerts'] };
 const sectionOf = (group) => Object.keys(sections).find((key) => sections[key].includes(group)) ?? 'rec';
-const titles = {newterm:'새 학기 준비',basket:'수업 바구니',week:'이번 주 꾸러미',songs:'차곡차곡 노래',recent:'최근 사용',favorites:'즐겨찾기',all:'전체 검색',date:'날짜별 추천',
+const titles = {newterm:'새 학기 준비',basket:'수업 바구니',week:'이번 주 꾸러미',songs:'차곡차곡 노래',recent:'최근 사용',favorites:'즐겨찾기',alerts:'오늘 알림',all:'전체 검색',date:'날짜별 추천',
   계기교육:'계기교육',교과교육:'교과교육',blog:'블로그',youtube:'채널 영상',tools:'수업 앱'};
 const expandedIds = new Set();
 // 뚝딱 4번 참고: 고른 단추가 '쿵' 하고 눌립니다. 목록이 다시 그려져도 새 단추에 이어서 보여 줍니다.
@@ -204,6 +204,12 @@ function itemRow(item) {
   const info = textNode('span',null,'row-info');
   const headline = textNode('span',null,'row-title');
   if (item.fresh) headline.append(textNode('span','새','new-pill'));
+  // 6번: 수업에 쓴 자료(연 날)
+  if (item.used && !['recent','alerts'].includes(view.group)) {
+    const pill = textNode('span','✓ 씀','used-pill');
+    pill.title = `${shortDay(item.used)}에 썼어요`;
+    headline.append(pill);
+  }
   for (const tag of tags) headline.append(textNode('span',tag,'tag-pill'));
   headline.append(textNode('strong',rest));
   const data = [item.timing,item.part ? `${item.part}편` : '',item.mediaType ?? item.subject,item.origin,
@@ -236,11 +242,15 @@ function itemRow(item) {
   basket.dataset.basket = item.id;
   if (!inBasket) {
     chooser.append(textNode('span','언제 쓸까요?','basket-ask'));
+    // 2번: 교시를 고르면 그 교시 시작 5분 전에 알려 드려요
+    const period = periodSelect('교시 없음');
+    const tagged = (day) => period.value ? `${day}|P${period.value}|${item.id}` : `${day}|${item.id}`;
+    chooser.append(period);
     for (const [label, day] of basketChoices()) {
       const chip = textNode('button',label,`chip${basketDays.includes(day) ? ' picked' : ''}`);
       chip.type = 'button';
       chip.title = basketDays.includes(day) ? `${shortDay(day)} 바구니에서 빼기` : `${shortDay(day)} 수업에 담기`;
-      chip.addEventListener('click',() => { thumpLater(`.basket[data-basket="${CSS.escape(item.id)}"]`); window.lessonPanel.command('basket',`${day}|${item.id}`); });
+      chip.addEventListener('click',() => { thumpLater(`.basket[data-basket="${CSS.escape(item.id)}"]`); window.lessonPanel.command('basket',tagged(day)); });
       chooser.append(chip);
     }
     const picker = textNode('input',null,'basket-date');
@@ -248,7 +258,7 @@ function itemRow(item) {
     picker.min = view.date;
     picker.title = '다른 날짜';
     picker.setAttribute('aria-label','다른 수업 날짜');
-    picker.addEventListener('change',() => { if (picker.value) window.lessonPanel.command('basket',`${picker.value}|${item.id}`); });
+    picker.addEventListener('change',() => { if (picker.value) window.lessonPanel.command('basket',tagged(picker.value)); });
     chooser.append(picker);
   }
 
@@ -278,9 +288,26 @@ function itemRow(item) {
   if (description) details.append(textNode('p',description));
 
   const top = textNode('div',null,'row-line');
-  top.append(button,basket,star,share,more);
+  top.append(button);
+  if (inBasket) {
+    const period = periodSelect('교시');
+    period.classList.add('row-period');
+    period.value = item.basketPeriod ? String(item.basketPeriod) : '';
+    period.title = '몇 교시에 쓸까요? 고르면 그 교시 5분 전에 알려 드려요';
+    period.addEventListener('change',() => window.lessonPanel.command('basketPeriod',`${period.value || 0}|${item.id}`));
+    top.append(period);
+  }
+  top.append(basket,star,share,more);
   line.append(top,chooser,details);
   return line;
+}
+
+function periodSelect(empty) {
+  const select = textNode('select',null,'basket-period');
+  select.setAttribute('aria-label','교시');
+  select.append(new Option(empty,''));
+  for (let period = 1; period <= (view.periodCount || 6); period++) select.append(new Option(`${period}교시`,String(period)));
+  return select;
 }
 
 const weekdayNames = ['일','월','화','수','목','금','토'];
@@ -359,7 +386,7 @@ function renderCategoryCards() {
 
 function renderTags(items) {
   const box = el('tag-chips');
-  const tags = ['songs','tools','recent','favorites','basket'].includes(view.group) ? [] : seasonalTags(items);
+  const tags = ['songs','tools','recent','favorites','basket','alerts'].includes(view.group) ? [] : seasonalTags(items);
   if (activeTag && !tags.includes(activeTag)) tags.unshift(activeTag);
   box.hidden = !tags.length;
   box.replaceChildren(...tags.map((tag) => {
@@ -379,7 +406,7 @@ function renderList() {
   if (!view) return;
   const words = normalize(query.value).split(/\s+/).filter(Boolean);
   // 5번: 학년 거르기는 학년이 정해진 자료에만. 학년 정보가 없거나 전 학년 자료는 그대로 둡니다. 내 자료는 거르지 않습니다.
-  const gradeChoice = ['songs','basket','recent','favorites'].includes(view.group) ? '' : grade.value;
+  const gradeChoice = ['songs','basket','recent','favorites','alerts'].includes(view.group) ? '' : grade.value;
   const items = view.items.map((item) => {
     const title = normalize(item.title);
     const searchText = normalize([item.title,item.originalTitle,item.topic,item.subject,item.description,...(item.hashtags ?? []),item.origin,
@@ -393,6 +420,8 @@ function renderList() {
   renderCategoryCards();
   const todayBasket = view.group === 'basket' ? view.items.filter((item) => item.basketDate === view.date).length : 0;
   el('basket-qr').hidden = todayBasket < 1;
+  el('basket-play').hidden = (view.basketVideos ?? 0) < 1;
+  el('basket-play').textContent = `▶ 오늘 바구니 영상 ${view.basketVideos ?? 0}개 이어서 틀기`;
   el('basket-qr').textContent = `오늘 바구니 자료 ${todayBasket}개 QR 한 화면에`;
   const rows = items.filter(({item,searchText}) => {
     return (!activeTag || item.hashtags?.includes(activeTag))
@@ -619,6 +648,7 @@ function replyText(count) {
   if (view.group === 'week') return count ? `이번 주에 쓸 자료 ${count}개를 골랐어요.` : '이번 주에 맞춘 자료가 아직 없어요.';
   if (view.group === 'recent') return count ? `최근에 연 자료 ${count}개예요.` : '아직 연 자료가 없어요.';
   if (view.group === 'basket') return count ? `수업 바구니에 담은 자료 ${count}개예요.` : '바구니가 비어 있어요. 자료 옆 바구니를 눌러 수업 날짜에 담아 보세요.';
+  if (view.group === 'alerts') return count ? `오늘 말풍선으로 알려 드린 자료 ${count}개예요.` : '오늘은 아직 알려 드린 자료가 없어요.';
   if (view.group === 'favorites') return count ? `즐겨찾기한 자료 ${count}개예요.` : '아직 즐겨찾기가 없어요. 자료 옆 ☆를 눌러 보세요.';
   if (view.group === 'date' && view.lessonDate) {
     const [, month, day] = view.lessonDate.split('-').map(Number);
@@ -678,7 +708,9 @@ function applyView(next) {
   // 4번: 새 학기·학년 마무리 시기에만 나오는 한 줄
   el('newterm-line').hidden = !menu || !view.newTerm;
   el('newterm-line').textContent = view.newTerm ? `${view.newTerm.label} 자료 ${view.newTerm.count}개 ›` : '';
-  el('info-lines').hidden = !menu || (el('basket-line').hidden && el('upcoming-line').hidden && el('newterm-line').hidden);
+  el('alerts-line').hidden = !menu || !view.alertCount;
+  el('alerts-line').textContent = view.alertCount ? `🔔 오늘 알림 ${view.alertCount}개 다시 보기 ›` : '';
+  el('info-lines').hidden = !menu || (el('basket-line').hidden && el('upcoming-line').hidden && el('newterm-line').hidden && el('alerts-line').hidden);
   // 10번: 처음 둘러보기
   const tourText = ['오늘 날짜에 맞는 자료를 골라 두었어요. 카드를 누르거나 ▶를 눌러 바로 써 보세요.',
     '자료 옆 바구니를 누르고 수업 날짜를 고르면, 그날 아침에 알려 드려요. (내 자료 → 수업 바구니)',
@@ -715,7 +747,7 @@ function applyView(next) {
   el('date-row').hidden = !listing || view.group !== 'date';
   if (view.lessonDate && lessonDate.value !== view.lessonDate) lessonDate.value = view.lessonDate;
   if (listing && view.group === 'date') renderWeek();
-  grade.hidden = ['songs','basket','recent','favorites'].includes(view.group);
+  grade.hidden = ['songs','basket','recent','favorites','alerts'].includes(view.group);
   el('song-timer').hidden = !listing || view.group !== 'songs';
   el('timer-minutes').value = String(view.timerMinutes ?? 0);
   el('label').textContent = listing ? (titles[view.group] ?? '자료 찾아보기') : '참쌤스쿨';
@@ -872,6 +904,8 @@ el('newterm-line').addEventListener('click',() => window.lessonPanel.command('br
 el('tour-next').addEventListener('click',() => window.lessonPanel.command('tour','next'));
 el('tour-skip').addEventListener('click',() => window.lessonPanel.command('tour','done'));
 el('basket-qr').addEventListener('click',() => window.lessonPanel.command('shareBasket',view?.date ?? ''));
+el('basket-play').addEventListener('click',() => window.lessonPanel.command('playBasket',view?.date ?? ''));
+el('alerts-line').addEventListener('click',() => window.lessonPanel.command('browse','alerts'));
 el('search-open').addEventListener('click',() => window.lessonPanel.command('search',''));
 el('refresh').addEventListener('click',() => window.lessonPanel.command('refresh'));
 el('snooze').addEventListener('click',() => window.lessonPanel.command('snooze'));

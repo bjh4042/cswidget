@@ -212,3 +212,26 @@ button:disabled { opacity: .64; cursor: wait; }
 .presenting .follow { display: none !important; }
 .present-next { position: fixed; left: 50%; transform: translateX(-50%); top: 14px; z-index: 5; max-width: 40vw; min-height: 42px; padding: 0 16px; border: 0; border-radius: 999px;
   background: #9be0bc; color: #0f2a20; font: inherit; font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 16px #0006; }
+
+/* 1번: 작게 띄우기 — 영상만 꽉 차게, 머리에는 '크게'와 닫기만 */
+.mini #watch { overflow: hidden; }
+.mini .watch-head { padding: 4px 8px; gap: 6px; border-bottom: 0; }
+.mini .watch-head h2 { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+.mini .watch-tools { flex-wrap: nowrap; gap: 4px; }
+.mini .watch-tools .tool, .mini .return { font-size: 11px; padding: 2px 8px; min-height: 26px; }
+.mini #share-watch, .mini #present-watch, .mini .watch-foot, .mini #materials, .mini #follow, .mini .related, .mini .return span { display: none !important; }
+.mini .watch-main { width: 100%; margin: 0; }
+.mini .player-area { min-height: 0; height: calc(100vh - 36px); aspect-ratio: auto; }
+.mini .big-timer { font-size: 26px; top: 6px; right: 6px; }
+.mini .up-next { left: 6px; right: 6px; bottom: 6px; padding: 8px 10px; }
+.mini .up-next strong { font-size: 13px; }
+
+/* 3번: 바구니 다음 영상 */
+.up-next { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 6; display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px;
+  background: #0b1512ee; box-shadow: 0 8px 28px #000a; color: #fff; }
+.up-next small { color: #9fd9bd; font-weight: 700; font-size: 12px; }
+.up-next strong { font-size: 16px; line-height: 1.35; }
+.up-next-buttons { display: flex; gap: 8px; margin-top: 4px; }
+.up-next-buttons button { font: inherit; font-weight: 800; font-size: 13px; min-height: 34px; padding: 0 14px; border-radius: 9px; border: 0; background: var(--accent, #1a5944); color: #fff; cursor: pointer; }
+.up-next-buttons .quiet { background: transparent; border: 1px solid #50625a; }
+.mini .has-materials .player-wrap { max-width: none; }

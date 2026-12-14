@@ -26,6 +26,8 @@
     <div class="row sub-row" data-needs="morningSong"><label for="morningHour">노래 시각</label>
       <span class="pair"><select id="morningHour" data-key="morningHour" data-number aria-label="시"></select><select id="morningMinute" data-key="morningMinute" data-number aria-label="분"></select></span></div>
     <p class="hint sub-hint" data-needs="morningSong">정한 시각이 되면 말풍선으로 차곡차곡 노래를 권해요. 그날 첫 인사를 이미 받았어도 노래는 따로 한 번 알려 드려요.</p>
+    <div class="row"><label for="busyQuiet">전체 화면 · 발표 중엔 조용히</label><input type="checkbox" id="busyQuiet" data-key="busyQuiet" role="switch"></div>
+    <p class="hint">파워포인트 슬라이드 쇼, 전체 화면 영상, 수업 화면을 띄운 동안에는 말풍선·알림음을 미뤘다가 끝나면 알려 줘요.</p>
     <div class="row"><label for="quiet">수업 시간엔 조용히</label><input type="checkbox" id="quiet" data-key="quiet" role="switch"></div>
     <p class="hint" data-needs="!quiet">켜면 수업 중에는 말풍선을 띄우지 않고, 쉬는 시간에 알려 줘요.</p>
     <div class="row sub-row" data-needs="quiet"><label for="quietKind">정하는 방법</label>

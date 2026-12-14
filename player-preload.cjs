@@ -2,7 +2,20 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('lessonPlayback', {
   window(action) {
-    if (['fullscreen','display','share','present'].includes(action)) ipcRenderer.send('player:window', action);
+    if (['fullscreen','display','share','present','mini'].includes(action)) ipcRenderer.send('player:window', action);
+  },
+  // 1번: 작게 띄우기가 켜지고 꺼질 때
+  mini(handler) {
+    ipcRenderer.removeAllListeners('player:mini');
+    ipcRenderer.on('player:mini', (_event, on) => handler(on === true));
+  },
+  // 3번: 바구니의 다음 영상(영상이 끝났을 때)
+  upnext(token, handler) {
+    if (typeof token !== 'string' || token.length > 100) return;
+    ipcRenderer.removeAllListeners('player:upnext');
+    ipcRenderer.on('player:upnext', (_event, replyToken, next) => {
+      if (replyToken === token && next && typeof next.id === 'string' && typeof next.title === 'string') handler({ id:next.id, title:next.title.slice(0, 120), order:String(next.order ?? '').slice(0, 10) });
+    });
   },
   // 6번: 수업 화면이 켜지고 꺼질 때(켜질 때는 학생용 QR 그림)
   present(handler) {
@@ -31,7 +44,7 @@ contextBridge.exposeInMainWorld('lessonPlayback', {
     ipcRenderer.send('player:materials', token);
   },
   material(token, index, action = '') {
-    if (Number.isInteger(index) && index >= 0 && index < 20 && ['', 'open', 'folder'].includes(action)) ipcRenderer.send('player:material', token, index, action);
+    if (Number.isInteger(index) && index >= 0 && index < 64 && ['', 'open', 'folder'].includes(action)) ipcRenderer.send('player:material', token, index, action);
   },
   open(id) {
     if (typeof id === 'string' && id.length <= 300) ipcRenderer.send('player:open', id);

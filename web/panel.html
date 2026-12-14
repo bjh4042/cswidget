@@ -53,6 +53,7 @@
     <div id="tour" class="tour" hidden><p id="tour-text"></p><div class="tour-actions"><span id="tour-step"></span><button type="button" id="tour-skip" class="ghost">그만 보기</button><button type="button" id="tour-next" class="primary">다음</button></div></div>
     <div id="info-lines" class="info-lines">
       <button type="button" id="basket-line" class="info-line basket-line" hidden></button>
+      <button type="button" id="alerts-line" class="info-line alerts-line" hidden></button>
       <button type="button" id="upcoming-line" class="info-line" hidden></button>
       <button type="button" id="newterm-line" class="info-line newterm-line" hidden></button>
     </div>
@@ -85,6 +86,7 @@
         <button type="button" data-tab="basket" data-in="mine" aria-pressed="false">수업 바구니</button>
         <button type="button" data-tab="recent" data-in="mine" aria-pressed="false">최근 사용</button>
         <button type="button" data-tab="favorites" data-in="mine" aria-pressed="false">즐겨찾기</button>
+        <button type="button" data-tab="alerts" data-in="mine" aria-pressed="false">오늘 알림</button>
       </nav>
       <div id="date-row" hidden>
         <div class="date-line">
@@ -103,6 +105,7 @@
         <select id="source-filter" aria-label="자료 출처" hidden><option value="">모든 출처</option><option value="blog">블로그</option><option value="youtube">유튜브</option><option value="tools">참코딩</option><option value="songs">차곡차곡</option></select>
       </div>
       <div id="category-cards" class="category-cards" aria-label="블로그 분류 둘러보기" hidden></div>
+      <button type="button" id="basket-play" class="quiet basket-qr" hidden></button>
       <button type="button" id="basket-qr" class="quiet basket-qr" hidden>오늘 바구니 QR 모아 보기</button>
       <div id="tag-chips" class="tag-chips" aria-label="이 무렵 많이 쓰인 해시태그" hidden></div>
       <div id="song-timer" class="timer-row" hidden>

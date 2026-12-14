@@ -325,3 +325,10 @@ footer .quiet { min-height: 30px; }
 #b-greet.word-bubble { display: grid; gap: 2px; max-width: 320px; font-weight: 700; line-height: 1.5; border-left: 3px solid var(--accent); }
 #b-greet .word-cap { font-size: 11px; font-weight: 700; color: var(--accent); }
 #b-line.notes { white-space: pre-line; font-size: .94em; }
+
+/* 1.5: 다 쓴 자료 · 교시 · 오늘 알림 */
+.used-pill { flex-shrink: 0; padding: 2px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 750; line-height: 1.4; white-space: nowrap;
+  background: var(--soft, #eef3f0); color: var(--muted); border: 1px solid var(--line); }
+.basket-period { min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; }
+.row-period { flex-shrink: 0; align-self: center; min-height: 30px; margin-right: 2px; max-width: 74px; }
+.alerts-line::before { content: none; }

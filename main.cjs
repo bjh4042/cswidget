@@ -32,6 +32,8 @@ let badge, panel, tray, site, settingsPath, dragging, models;
 const defaultShortcut = 'Control+Alt+K';
 let searchShortcut = defaultShortcut;
 const custom = require('./customize.cjs');
+const { watchBusyScreen } = require('./busy-screen.cjs');
+let busyScreen = null; // 9번: 전체 화면·발표 중인지(윈도우만)
 // 테마 색(설정 → 화면). 모든 창의 <html data-color>에 붙여 colors.css가 강조색을 바꿉니다.
 const colorThemes = [['green','초록 (기본)'],['blue','파랑'],['purple','보라'],['orange','주황'],['pink','분홍'],['gray','먹색'],['christmas','크리스마스 🎄']];
 function applyColor(win) {
@@ -55,6 +57,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   fontScale:1, playerDisplay:'same', dockEdges:true, dock:null, onboarded:false, snoozedDate:'',
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
   region:null, snowEffect:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
+  used:[], alertLog:{ date:'', list:[] }, periodNotified:[], busyQuiet:true,
   chime:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
@@ -190,6 +193,46 @@ function trimBasket(basket, today) {
   const cutoff = new Date(Date.parse(today) - 7 * 86400000).toISOString().slice(0, 10);
   return basket.filter((entry) => entry && entry.key && entry.item && /^\d{4}-\d{2}-\d{2}$/.test(entry.date ?? '') && entry.date >= cutoff).slice(0, 100);
 }
+// 바구니: 날짜 → 교시(없으면 맨 뒤) → 담은 순서
+function sortBasket(list) {
+  return [...list].sort((a,b) => a.date.localeCompare(b.date) || (a.period || 99) - (b.period || 99) || a.added - b.added);
+}
+function addDaysIso(iso, days) {
+  return new Date(Date.parse(iso) + days * 86400000).toISOString().slice(0, 10);
+}
+// 4번: 오늘 말풍선 기록 → 자료 목록(같은 자료는 한 번, 최근 것부터)
+function alertItems(all, today) {
+  const log = settings.alertLog?.date === today ? settings.alertLog.list : [];
+  const byKey = new Map(all.map((item) => [recordKey(item), item]));
+  const seenKeys = new Set();
+  const out = [];
+  for (const entry of [...log].reverse()) {
+    const item = entry.item ?? byKey.get(entry.key);
+    if (!item || seenKeys.has(entry.key)) continue;
+    seenKeys.add(entry.key);
+    out.push({ ...item, id:`alert${out.length}`, timing:`${clockLabel(entry.minute)} · ${entry.message || '오늘의 추천'}` });
+  }
+  return out;
+}
+function logAlert(message, pick) {
+  if (!pick) return;
+  const today = models.koreaDate();
+  const list = settings.alertLog?.date === today ? settings.alertLog.list : [];
+  const key = recordKey(pick);
+  const item = { ...historyEntry(pick, null).item, hashtags:pick.hashtags, published:pick.published };
+  updateSettings({alertLog:{ date:today, list:[...list, { key, item, message:String(message ?? '').slice(0, 60), minute:koreaMinutes() }].slice(-20) }});
+}
+function markUsed(item) {
+  const key = recordKey(item);
+  updateSettings({used:[{ key, date:models.koreaDate() }, ...settings.used.filter((entry) => entry.key !== key)].slice(0, 1500)});
+}
+// 9번: 전체 화면(수업 화면 포함)·발표 중이면 말풍선을 미룹니다.
+function screenBusy() {
+  if (settings.busyQuiet === false) return false;
+  if (Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed() && slot.win.isFullScreen())) return true;
+  return Boolean(busyScreen?.busy());
+}
+
 function basketToday(today) {
   return settings.basket.filter((entry) => entry.date === today);
 }
@@ -272,7 +315,8 @@ function todayView() {
   const { cards, ranked, toolsCards, songCards, details, all, recommend, newterm, upcoming } = baseView(state, date, slot);
   if (cache?.base === base && cache.history === settings.history
     && cache.selectedDate === selectedDate && cache.favorites === settings.favorites && cache.myGrade === settings.myGrade
-    && cache.basket === settings.basket && cache.categoryPrefs === settings.categoryPrefs) {
+    && cache.basket === settings.basket && cache.categoryPrefs === settings.categoryPrefs
+    && cache.used === settings.used && cache.alertLog === settings.alertLog) {
     return { ...cache.view, state };
   }
   const grade = settings.myGrade;
@@ -308,25 +352,34 @@ function todayView() {
     // 4번: 새 학기 준비 묶음(2월 중순~3월 중순, 8월 초~9월 초에 메뉴 한 줄로)
     newterm,
     // 7번: 수업 바구니 — 수업 날짜순, 날짜를 이름표로
-    basket:[...settings.basket].sort((a,b) => a.date.localeCompare(b.date) || a.added - b.added)
-      .map(({item,date:day,key}) => ({...item,basketKey:key,basketDate:day,timing:basketLabel(day,date)}))
+    basket:sortBasket(settings.basket)
+      .map(({item,date:day,key,period}) => ({...item,basketKey:key,basketDate:day,basketPeriod:period ?? 0,
+        timing:`${basketLabel(day,date)}${period ? ` · ${period}교시` : ''}`})),
+    // 4번: 오늘 뜬 말풍선의 자료를 다시 보기(최근 것부터)
+    alerts:alertItems(all, date)
   };
   // 9번: 숨긴 분류는 빼고, 좋아하는 분류는 추천 묶음 맨 앞으로(내 자료 묶음은 그대로)
   const prefs = settings.categoryPrefs;
   for (const name of ['week','all','date','계기교육','교과교육','newterm']) groups[name] = custom.applyCategoryPrefs(groups[name], prefs, true);
   for (const name of ['blog','youtube']) groups[name] = custom.applyCategoryPrefs(groups[name], prefs, false);
+  // 6번: 최근 반년 안에 쓴 자료는 추천 묶음에서 뒤로(쓴 날은 ✓로 표시)
+  const usedOn = new Map(settings.used.map(({key, date:day}) => [key, day]));
+  const recently = addDaysIso(date, -180);
+  const fresh = (item) => !(usedOn.get(recordKey(item)) >= recently);
+  for (const name of ['week','date','계기교육','교과교육','newterm']) groups[name] = [...groups[name].filter(fresh), ...groups[name].filter((item) => !fresh(item))];
   const favoriteKeys = new Set(settings.favorites.map(({key}) => key));
   const basketDates = new Map();
   for (const entry of settings.basket) basketDates.set(entry.key, [...(basketDates.get(entry.key) ?? []), entry.date]);
   const entry = ranked.find(({timing}) => timing) ?? ranked.find(({item}) => item.published) ?? ranked[0];
   // 편의 6번: 오늘의 추천 후보를 여러 개 두고 '다른 추천'으로 넘깁니다.
-  const candidates = custom.applyCategoryPrefs(todayItems.length ? todayItems : entry ? [details(entry)] : [], prefs, true).slice(0,12)
+  const todayList = custom.applyCategoryPrefs(todayItems.length ? todayItems : entry ? [details(entry)] : [], prefs, true);
+  const candidates = [...todayList.filter(fresh), ...todayList.filter((item) => !fresh(item))].slice(0,12)
     .map((item, index) => ({...item,id:`today:${index}`}));
   const items = new Map();
   for (const [group, entries] of Object.entries(groups)) {
     groups[group] = entries.flatMap((entry) => {
       const item = { ...entry, id:`${group}:${entry.id}`, sources:entry.sources ?? (group in sources ? [group] : []),
-        favorite:favoriteKeys.has(recordKey(entry)), basket:basketDates.get(recordKey(entry)) ?? [] };
+        favorite:favoriteKeys.has(recordKey(entry)), basket:basketDates.get(recordKey(entry)) ?? [], used:usedOn.get(recordKey(entry)) ?? '' };
       items.set(item.id, item);
       // A blog article can include several videos. Keep each playable in the compact menu.
       return [item, ...(item.moreVideos ?? []).map((video, index) => {
@@ -339,13 +392,15 @@ function todayView() {
   for (const candidate of candidates) {
     candidate.favorite = favoriteKeys.has(recordKey(candidate));
     candidate.basket = basketDates.get(recordKey(candidate)) ?? [];
+    candidate.used = usedOn.get(recordKey(candidate)) ?? '';
     items.set(candidate.id, candidate);
   }
   const toolPick = groups.tools[0] ?? null;
   const week = models.weekOf(selectedDate);
   const view = { date, selectedDate, candidates, toolPick, groups, items, week, upcoming, version:++serial };
   cache = { view, base, selectedDate,
-    history:settings.history, favorites:settings.favorites, myGrade:settings.myGrade, basket:settings.basket, categoryPrefs:settings.categoryPrefs };
+    history:settings.history, favorites:settings.favorites, myGrade:settings.myGrade, basket:settings.basket, categoryPrefs:settings.categoryPrefs,
+    used:settings.used, alertLog:settings.alertLog };
   return { ...view, state };
 }
 
@@ -507,6 +562,8 @@ function drawPanel() {
     snowDay:Boolean(weatherInfo?.snowing) || Date.now() < snowPreviewUntil,
     update:updateInfo.status === 'available' ? {version:updateInfo.version} : null,
     upcoming:view.upcoming, basketToday:basketToday(view.date).length, basketTotal:settings.basket.length,
+    periodCount:settings.timetable.count, alertCount:view.groups.alerts.length,
+    basketVideos:mode === 'list' && group === 'basket' ? basketVideos(view.date).length : 0,
     categoryOrder:mode === 'list' && group === 'blog' ? custom.orderCategories(models.categoryOrder, settings.categoryPrefs) : [],
     menuLayout:custom.parseMenuLayout(settings.menuLayout), shortcut:custom.shortcutLabel(searchShortcut),
     // 선생님의 한 마디(2021 참쌤스쿨 다이어리) — 하루에 하나, 요일·시기·비 오는 날에 맞춰
@@ -553,7 +610,8 @@ function showPanel(next, message = '', extra = {}) {
   bubbleAction = extra.action ?? null;
   bubbleWord = next === 'bubble' && extra.word === true;
   bubbleUpdate = next === 'bubble' && extra.update === true;
-  bubbleChime = next === 'bubble' && settings.chime !== false && (bubbleUpdate || bubbleWord);
+  bubbleChime = next === 'bubble' && settings.chime !== false && (bubbleUpdate || bubbleWord || extra.chime === true);
+  if (next === 'bubble' && extra.pick && !extra.update) logAlert(message, extra.pick);
   if (quietHidden) { quietHidden = false; quietOverride = true; }
   if (!badge.isVisible()) badge.showInactive();
   if (settings.dock) peekBadge(true);
@@ -672,7 +730,9 @@ function bubbleChoice(view, date) {
 }
 
 function notifyToday() {
-  if (!site || !badgeReady || !badge.isVisible() || mode || players.video.win || quietActive()) return;
+  if (!site || !badgeReady || !badge.isVisible() || mode || screenBusy()) return;
+  if (periodReminder()) return;
+  if (players.video.win || quietActive()) return;
   const date = models.koreaDate();
   if (settings.snoozedDate === date || (settings.snoozedUntil && settings.snoozedUntil >= date)) return;
   // 아침 노래 시각이 되면, 그날 첫 말풍선을 이미 보았어도 노래는 따로 한 번 권합니다.
@@ -692,6 +752,30 @@ function notifyToday() {
   updateSettings({lastBubble:date, lastDaily:date, lastWord:date});
   const choice = bubbleChoice(view, date);
   showPanel('bubble', choice.message, { pick:choice.pick ?? undefined, action:choice.action ?? undefined, word:firstToday });
+}
+
+// 2번: 바구니에 교시를 정해 둔 자료 — 그 교시 시작 5분 전에 말풍선(쉬는 시간이므로 '수업 시간엔 조용히'와 겹치지 않음)
+function periodReminder() {
+  const date = models.koreaDate();
+  if (weekday(date) > 4) return false;
+  const entries = settings.basket.filter((entry) => entry.date === date && entry.period);
+  if (!entries.length) return false;
+  const minute = koreaMinutes();
+  const periods = custom.classPeriods(settings.timetable);
+  for (const period of [...new Set(entries.map((entry) => entry.period))].sort((a, b) => a - b)) {
+    const start = periods[period - 1]?.start;
+    const mark = `${date}|${period}`;
+    if (start === undefined || minute < start - 5 || minute >= start + 2 || settings.periodNotified.includes(mark)) continue;
+    const view = todayView();
+    const items = view.groups.basket.filter((item) => item.basketDate === date && item.basketPeriod === period);
+    updateSettings({periodNotified:[mark, ...settings.periodNotified].slice(0, 30)});
+    if (!items.length) continue;
+    const soon = start - minute;
+    showPanel('bubble', `${soon > 0 ? `${soon}분 뒤 ` : '곧 '}${period}교시! 바구니 자료 ${items.length}개 준비됐어요`,
+      { pick:items[0], action:{label:'바구니 보기',group:'basket'}, chime:true });
+    return true;
+  }
+  return false;
 }
 
 function refresh() {
@@ -745,6 +829,7 @@ function openVideo(item, resume, minutes) {
     } catch { /* invalid navigation */ }
     return { action:'deny' };
   });
+  current.webContents.on('did-finish-load', () => { if (slot.mini && !current.isDestroyed()) current.webContents.send('player:mini', true); });
   current.once('ready-to-show', () => {
     const other = otherDisplay();
     if (kind === 'video' && settings.playerDisplay === 'other' && other) placeOnDisplay(current, other, true);
@@ -754,6 +839,7 @@ function openVideo(item, resume, minutes) {
     if (slot.win !== current) return;
     slot.win = null;
     slot.playback = null;
+    slot.mini = null;
     if (kind === 'video' && !quitting && badge?.isVisible()) {
       if (returnRoute?.group) {
         group = returnRoute.group;
@@ -925,6 +1011,7 @@ function openItem(id) {
   updateSettings({history:[historyEntry(item,previous),...settings.history.filter((entry) => entry.key !== key)].slice(0,45),
     usage:recordUsage(settings.usage,item,models.koreaDate())});
   // 새 자료를 열면 그 자료의 '새' 표시와 로고 숫자가 줄어듭니다.
+  markUsed(item);
   const opened = seenAfterOpening(site.feeds.snapshot(), settings.seen, key);
   if (opened) { updateSettings({seen:opened}); refreshBadgeDot(); }
   const minutes = group === 'songs' && mode === 'list' ? timerMinutes : 0;
@@ -973,6 +1060,27 @@ function otherDisplay(from = badge?.getBounds()) {
   return displays.find((display) => display.id !== mine.id) ?? null;
 }
 
+function setMini(slot, on) {
+  const win = slot.win;
+  if (!win || win.isDestroyed()) return;
+  if (on) {
+    if (win.isFullScreen()) win.setFullScreen(false);
+    slot.mini = win.getBounds();
+    const work = screen.getDisplayMatching(slot.mini).workArea;
+    const width = Math.min(420, work.width - 32);
+    const height = Math.round(width * 9 / 16) + 44;
+    win.setMinimumSize(280, 200);
+    win.setBounds({ x:work.x + work.width - width - 16, y:work.y + work.height - height - 16, width, height });
+    win.setAlwaysOnTop(true, 'floating');
+  } else {
+    win.setAlwaysOnTop(false);
+    win.setMinimumSize(390, 300);
+    if (slot.mini) win.setBounds(slot.mini);
+    slot.mini = null;
+  }
+  win.webContents.send('player:mini', Boolean(on));
+}
+
 function placeOnDisplay(win, display, fullscreen) {
   if (win.isFullScreen()) win.setFullScreen(false);
   const { x, y, width, height } = display.workArea;
@@ -993,9 +1101,12 @@ ipcMain.on('player:window', (event, action) => {
     placeOnDisplay(library, next, true);
   }
   if (action === 'share' && playback?.share) openShare(playback.share.title, playback.share.url);
+  // 1번: 작게 띄우기 — 화면 오른쪽 아래 작은 창, 다른 창 위에 늘 보이게
+  if (action === 'mini') setMini(slot, !slot.mini);
   // 6번: 수업 화면 — 다른 화면(전자칠판·TV)이 있으면 그쪽으로, 전체 화면, 학생용 QR을 모서리에
   if (action === 'present') {
     if (library.isFullScreen()) { library.setFullScreen(false); return; }
+    if (slot.mini) setMini(slot, false);
     const display = otherDisplay(library.getBounds()) ?? screen.getDisplayMatching(library.getBounds());
     placeOnDisplay(library, display, true);
     const url = playback?.share?.url;
@@ -1028,9 +1139,7 @@ function followItems(item) {
   };
   // 6번: 바구니에서 연 자료면, 같은 날 담아 둔 다음 자료(담은 순서)
   if (item.basketDate) {
-    const lesson = view.groups.basket.filter((entry) => entry.basketDate === item.basketDate)
-      .sort((a, b) => (settings.basket.find((x) => x.key === a.basketKey && x.date === a.basketDate)?.added ?? 0)
-        - (settings.basket.find((x) => x.key === b.basketKey && x.date === b.basketDate)?.added ?? 0));
+    const lesson = view.groups.basket.filter((entry) => entry.basketDate === item.basketDate);
     const index = lesson.findIndex((entry) => entry.basketKey === (item.basketKey ?? recordKey(item)));
     const next = index >= 0 ? lesson[index + 1] : null;
     if (next) push(next, `수업 순서 ${index + 2}/${lesson.length}`);
@@ -1084,6 +1193,22 @@ ipcMain.on('player:related', (event, token) => {
   }));
   library.webContents.send('player:related', token, list);
 });
+
+// 3번: 바구니 영상 이어서 틀기 — 바구니에서 연 영상이 끝나면 같은 날 바구니의 다음 영상을 5초 뒤에 엽니다.
+function basketVideos(day) {
+  return todayView().groups.basket.filter((item) => item.basketDate === day && (item.video || item.playlist));
+}
+function nextBasketVideo(item) {
+  if (!item?.basketDate) return null;
+  const list = basketVideos(item.basketDate);
+  const index = list.findIndex((entry) => entry.basketKey === item.basketKey);
+  return index >= 0 ? { next:list[index + 1] ?? null, index, total:list.length } : null;
+}
+function sendUpNext(slot) {
+  const found = nextBasketVideo(slot.playback?.item);
+  if (!found?.next || !slot.win || slot.win.isDestroyed()) return;
+  slot.win.webContents.send('player:upnext', slot.playback.token, { id:found.next.id, title:found.next.title, order:`${found.index + 2}/${found.total}` });
+}
 
 ipcMain.on('player:open', (event, id) => {
   if (!slotOf(event.sender) || typeof id !== 'string' || id.length > 300 || !todayView().items.has(id)) return;
@@ -1171,6 +1296,7 @@ ipcMain.on('player:progress',(event,token,position,ended) => {
   const slot = slotOf(event.sender, event.senderFrame);
   const playback = slot?.playback;
   if (!slot || playback?.token !== token || !playback.video || !Number.isFinite(position)) return;
+  if (ended) sendUpNext(slot);
   const current = settings.history.find((entry) => entry.key === playback.key);
   if (!current || (!ended && position < 4)) return;
   const next = ended ? 0 : Math.floor(Math.max(0,Math.min(position,86400)));
@@ -1264,7 +1390,7 @@ function settingsState() {
       myGrade:settings.myGrade, alertMode:settings.alertMode === 'off' ? 'off' : 'daily',
       morningSong:Boolean(settings.morningSong?.enabled),
       morningHour:Math.floor(settings.morningSong.time / 60), morningMinute:settings.morningSong.time % 60,
-      quiet:settings.quiet, quietStart:settings.quietStart, quietEnd:settings.quietEnd, hideBadgeInQuiet:settings.hideBadgeInQuiet,
+      quiet:settings.quiet, quietStart:settings.quietStart, quietEnd:settings.quietEnd, hideBadgeInQuiet:settings.hideBadgeInQuiet, busyQuiet:settings.busyQuiet !== false,
       fontScale:settings.fontScale, size:settings.size, logoTheme:settings.theme, dockEdges:settings.dockEdges, onTop:settings.onTop,
       playerDisplay:settings.playerDisplay, snowEffect:settings.snowEffect, region:settings.region?.label ?? '',
       startup:startup ? startup.registered && startup.approved : null,
@@ -1328,6 +1454,7 @@ const settingHandlers = {
   menuLayout:(value) => updateSettings({menuLayout:custom.menuLayoutText(custom.parseMenuLayout(value))}),
   colorTheme:(value) => { if (!colorThemes.some(([id]) => id === value)) return; updateSettings({colorTheme:value}); applyColorAll(); },
   chime:(value) => { updateSettings({chime:value === true}); if (value === true) previewChime(); },
+  busyQuiet:(value) => updateSettings({busyQuiet:value === true}),
   startView:(value) => custom.startViews.some(([id]) => id === value) && updateSettings({startView:value}),
   shortcut:(value) => {
     shortcutError = '';
@@ -1600,7 +1727,7 @@ function releaseSummary(notes) {
 
 let askOpen = false;
 function updateBusy() {
-  return Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed()) || quietActive() || Boolean(mode && mode !== 'bubble');
+  return Object.values(players).some((slot) => slot.win && !slot.win.isDestroyed()) || quietActive() || screenBusy() || Boolean(mode && mode !== 'bubble');
 }
 async function askToInstall(manual = false) {
   if (askOpen || updateInfo.status !== 'available') return;
@@ -1812,17 +1939,38 @@ function makePanel() {
       hidePanel();
     }
     // 7번: 바구니에 담기('날짜|항목') / 빼기
+    // '날짜|항목' 또는 '날짜|P3|항목'(3교시). 이미 담긴 날을 다시 누르면 빼고, 교시만 다르면 교시를 바꿉니다.
     if (action === 'basket' && typeof id === 'string') {
       const [day, ...rest] = id.split('|');
+      const period = /^P([1-9])$/.exec(rest[0] ?? '') ? Number(rest.shift().slice(1)) : 0;
       const item = todayView().items.get(rest.join('|'));
       if (item && models.validLessonDate(day)) {
         const key = recordKey(item);
-        const exists = settings.basket.some((entry) => entry.key === key && entry.date === day);
-        const next = exists ? settings.basket.filter((entry) => !(entry.key === key && entry.date === day))
-          : [{ key, date:day, added:Date.now(), item:{ ...historyEntry(item, null).item, hashtags:item.hashtags, published:item.published } }, ...settings.basket];
+        const existing = settings.basket.find((entry) => entry.key === key && entry.date === day);
+        const next = existing && period && existing.period !== period
+          ? settings.basket.map((entry) => entry === existing ? { ...entry, period } : entry)
+          : existing ? settings.basket.filter((entry) => entry !== existing)
+          : [{ key, date:day, added:Date.now(), ...(period ? { period } : {}), item:{ ...historyEntry(item, null).item, hashtags:item.hashtags, published:item.published } }, ...settings.basket];
         updateSettings({basket:trimBasket(next, models.koreaDate())});
         drawPanel();
       }
+    }
+    // 2번: 바구니 안에서 교시 바꾸기('교시|항목', 0이면 교시 없음)
+    if (action === 'basketPeriod' && typeof id === 'string') {
+      const [value, ...rest] = id.split('|');
+      const period = Number(value);
+      const item = todayView().items.get(rest.join('|'));
+      if (item?.basketKey && Number.isInteger(period) && period >= 0 && period <= 9) {
+        updateSettings({basket:settings.basket.map((entry) => entry.key === item.basketKey && entry.date === item.basketDate
+          ? (period ? { ...entry, period } : (({ period:_drop, ...rest }) => rest)(entry)) : entry)});
+        drawPanel();
+      }
+    }
+    // 3번: 그날 바구니 영상을 순서대로 이어서 틀기(첫 영상부터)
+    if (action === 'playBasket') {
+      const day = typeof id === 'string' && models.validLessonDate(id) ? id : models.koreaDate();
+      const first = basketVideos(day)[0];
+      if (first) openItem(first.id);
     }
     if (action === 'unbasket' && typeof id === 'string') {
       const item = todayView().items.get(id);
@@ -2036,6 +2184,9 @@ function startApp() {
     // 0.13: 말풍선은 '아침 한 번' 아니면 '끄기'만 둡니다.
     if (settings.alertMode === 'changes') settings.alertMode = 'daily';
     if (!Array.isArray(settings.basket)) settings.basket = [];
+    if (!Array.isArray(settings.used)) settings.used = [];
+    if (!Array.isArray(settings.periodNotified)) settings.periodNotified = [];
+    if (!settings.alertLog || !Array.isArray(settings.alertLog.list)) settings.alertLog = { date:'', list:[] };
     settings.basket = trimBasket(settings.basket, models.koreaDate());
     if (!Array.isArray(settings.history)) settings.history = [];
     if (!settings.seen || typeof settings.seen !== 'object') settings.seen = {};
@@ -2122,6 +2273,8 @@ function startApp() {
       if (!mode) notifyToday();
     }, 60000);
     if (smokeFile) { runSmokeTest(); return; }
+    busyScreen = watchBusyScreen({ log, onChange:(busy) => { if (!busy && !mode) notifyToday(); } });
+    app.once('will-quit', () => busyScreen?.stop());
     setupAutoUpdater();
     // 켜지자마자(윈도우 시작 후 잠시 뒤) 오늘의 첫 말풍선: 선생님의 한 마디
     setTimeout(() => { if (!mode) notifyToday(); }, 3500 + loginDelay);
