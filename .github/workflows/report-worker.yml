@@ -39,12 +39,24 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PADLET_API_KEY: ${{ secrets.PADLET_API_KEY }}
         run: |
+          # 설치 통계용 KV(이름: lesson-kit-stats)가 없으면 만들고, 그 id를 wrangler.toml에 적습니다.
+          npx --yes wrangler@4 kv namespace list > kv.json
+          id=$(node -e 'const list = JSON.parse(require("fs").readFileSync("kv.json", "utf8")); const found = list.find((n) => n.title === "lesson-kit-stats" || n.title.endsWith("-lesson-kit-stats")); process.stdout.write(found ? found.id : "")')
+          if [ -z "$id" ]; then
+            npx --yes wrangler@4 kv namespace create lesson-kit-stats 2>&1 | tee kv-create.log
+            npx --yes wrangler@4 kv namespace list > kv.json
+            id=$(node -e 'const list = JSON.parse(require("fs").readFileSync("kv.json", "utf8")); const found = list.find((n) => n.title === "lesson-kit-stats" || n.title.endsWith("-lesson-kit-stats")); process.stdout.write(found ? found.id : "")')
+          fi
+          [ -n "$id" ] || { echo "::error::설치 통계 저장소(KV)를 만들지 못했어요"; exit 1; }
+          sed -i "s/KV_ID_PLACEHOLDER/$id/" wrangler.toml
           npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
           printf '%s' "$PADLET_API_KEY" | npx --yes wrangler@4 secret put PADLET_API_KEY
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           if [ -z "$url" ]; then echo "::error::서버 주소를 찾지 못했어요"; exit 1; fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "### 제보 서버: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 설치 통계: $url/stats" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 블로그 내려받기 링크: $url/download" >> "$GITHUB_STEP_SUMMARY"
       - name: 서버 확인(패들렛 보드 읽기)
         run: |
           sleep 5

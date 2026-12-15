@@ -53,3 +53,22 @@ test('1.6 제보 중계 서버: 수업서랍만 받고, 종류별 섹션·색으
     assert.deepEqual(codes.slice(-1), [429]);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('1.6.2 설치 통계: 내려받기는 링크 미리보기를 빼고 세고, 새 설치는 수업서랍만 센다', async () => {
+  const { default:worker } = await import('../report-worker/worker.js');
+  const store = new Map();
+  const env = { PADLET_API_KEY:'k', PADLET_BOARD_ID:'b', STATS:{
+    get:async (key) => store.get(key) ?? null, put:async (key, value) => { store.set(key, value); },
+    list:async ({ prefix }) => ({ keys:[...store.keys()].filter((key) => key.startsWith(prefix)).map((name) => ({ name })) }) } };
+  const get = (path, ua = 'Mozilla/5.0 Chrome/140') => worker.fetch(new Request(`https://w.workers.dev${path}`, { headers:{ 'user-agent':ua } }), env);
+  const first = await get('/download');
+  assert.equal(first.status, 302);
+  assert.match(first.headers.get('location'), /releases\/latest\/download\/Chamssaem-Lesson-Kit-Setup\.exe$/);
+  await get('/download', 'kakaotalk-scrap/1.0');
+  const install = (ua) => worker.fetch(new Request('https://w.workers.dev/installed', { method:'POST', headers:{ 'user-agent':ua, 'cf-connecting-ip':'5.5.5.5' }, body:'{}' }), env);
+  assert.equal((await install('ChamssaemLessonKit/1.6.2 (Windows)')).status, 200);
+  assert.equal((await install('curl/8')).status, 403);
+  const data = await (await get('/stats?json')).json();
+  assert.equal(data.downloads.total, 1);
+  assert.equal(data.installs.total, 1);
+});

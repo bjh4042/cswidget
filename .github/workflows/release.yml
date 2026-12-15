@@ -112,4 +112,11 @@ jobs:
           names="$(gh release view "$tag" --json assets --jq '.assets[].name')"
           echo "$names"
           echo "$names" | grep -qx latest.yml && echo "$names" | grep -q 'Setup-.*\.exe$' || { echo "설치 파일이나 latest.yml이 빠졌어요"; exit 1; }
+          # 블로그 '내려받기' 링크용: 버전 없는 이름으로 한 벌 더 올립니다(자동 업데이트는 버전 붙은 파일을 받으므로 따로 세어짐).
+          exe=$(echo "$names" | grep 'Setup-.*\.exe$' | head -1)
+          if ! echo "$names" | grep -qx 'Chamssaem-Lesson-Kit-Setup.exe'; then
+            gh release download "$tag" -p "$exe" -D stable
+            mv "stable/$exe" stable/Chamssaem-Lesson-Kit-Setup.exe
+            gh release upload "$tag" stable/Chamssaem-Lesson-Kit-Setup.exe
+          fi
           gh release edit "$tag" --draft=false --latest

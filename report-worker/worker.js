@@ -20,7 +20,7 @@ const kinds = {
 const recent = new Map();
 function allowed(ip, kind) {
   const now = Date.now();
-  const key = `${ip}|${kind === 'auto' ? 'auto' : 'user'}`;
+  const key = `${ip}|${kind === 'auto' || kind === 'install' ? kind : 'user'}`;
   const list = (recent.get(key) ?? []).filter((time) => now - time < 60 * 60 * 1000);
   if (list.length >= (kind === 'auto' ? 10 : 6)) return false;
   list.push(now);
@@ -49,6 +49,46 @@ async function sections(env) {
   return result;
 }
 
+// ── 설치 통계(자동 업데이트는 세지 않음) ──────────────────────────
+// /download  블로그 등에 거는 '내려받기' 링크. 횟수를 세고 GitHub 최신 설치 파일로 보냅니다.
+// /installed 새로 설치한 수업서랍이 처음 켜질 때 한 번만 보냅니다(이름·번호 없이 버전만).
+// /stats     날짜별 횟수(한국 날짜). 이름·주소 같은 개인정보는 저장하지 않습니다.
+const DOWNLOAD_URL = 'https://github.com/bjh4042/cswidget/releases/latest/download/Chamssaem-Lesson-Kit-Setup.exe';
+const linkPreview = /bot|crawl|spider|preview|scrap|facebookexternalhit|slack|discord|kakaotalk-scrap|daum|naver(?!.*whale)|yeti|curl|wget|python|go-http/i;
+const koreaDay = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+async function bump(env, kind) {
+  if (!env.STATS) return;
+  const day = koreaDay();
+  for (const key of [`${kind}:${day}`, `${kind}:total`]) {
+    const count = Number(await env.STATS.get(key)) || 0;
+    await env.STATS.put(key, String(count + 1));
+  }
+}
+async function stats(env) {
+  if (!env.STATS) return { downloads:{ total:0, days:{} }, installs:{ total:0, days:{} } };
+  const out = {};
+  for (const kind of ['dl', 'in']) {
+    const list = await env.STATS.list({ prefix:`${kind}:` });
+    const days = {};
+    let total = 0;
+    for (const { name } of list.keys) {
+      const value = Number(await env.STATS.get(name)) || 0;
+      if (name.endsWith(':total')) total = value; else days[name.slice(kind.length + 1)] = value;
+    }
+    out[kind === 'dl' ? 'downloads' : 'installs'] = { total, days };
+  }
+  return out;
+}
+function statsPage(data) {
+  const days = [...new Set([...Object.keys(data.downloads.days), ...Object.keys(data.installs.days)])].sort().reverse().slice(0, 60);
+  const rows = days.map((day) => `<tr><td>${day}</td><td>${data.downloads.days[day] ?? 0}</td><td>${data.installs.days[day] ?? 0}</td></tr>`).join('');
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>수업서랍 설치 통계</title>
+<style>body{font-family:system-ui,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#18241f}h1{font-size:20px}.big{display:flex;gap:12px}.big div{flex:1;background:#eaf5ee;border-radius:14px;padding:14px}.big b{display:block;font-size:30px;color:#1a5944}table{width:100%;border-collapse:collapse;margin-top:16px}td,th{padding:8px;border-bottom:1px solid #e1ece6;text-align:right}td:first-child,th:first-child{text-align:left}small{color:#6b7d75}</style>
+<h1>참쌤스쿨 수업서랍 설치 통계</h1><div class="big"><div>설치 파일 내려받기<b>${data.downloads.total}</b></div><div>새로 설치해 처음 켬<b>${data.installs.total}</b></div></div>
+<table><tr><th>날짜(한국)</th><th>내려받기</th><th>새 설치</th></tr>${rows || '<tr><td colspan="3">아직 기록이 없어요</td></tr>'}</table>
+<p><small>자동 업데이트는 세지 않아요. 내려받기는 /download 링크로 받은 횟수, 새 설치는 새로 깐 수업서랍이 처음 켜질 때 한 번씩 센 수예요.</small></p>`, { headers:{ 'content-type':'text/html; charset=utf-8', 'cache-control':'no-store' } });
+}
+
 const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers:{ 'content-type':'application/json; charset=utf-8' } });
 
@@ -56,6 +96,22 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return json(200, { ok:true, service:'chamssaem-lesson-kit-report' });
+    if (request.method === 'GET' && url.pathname === '/download') {
+      // 링크 미리보기(카톡·블로그 봇)는 세지 않고 그대로 보냅니다.
+      if (!linkPreview.test(request.headers.get('user-agent') ?? '')) await bump(env, 'dl');
+      return Response.redirect(DOWNLOAD_URL, 302);
+    }
+    if (request.method === 'GET' && url.pathname === '/stats') {
+      const data = await stats(env);
+      return url.searchParams.has('json') ? json(200, data) : statsPage(data);
+    }
+    if (request.method === 'POST' && url.pathname === '/installed') {
+      if (!/^ChamssaemLessonKit\/\d+\.\d+\.\d+/.test(request.headers.get('user-agent') ?? '')) return json(403, { ok:false });
+      const ip = request.headers.get('cf-connecting-ip') ?? '';
+      if (!allowed(ip, 'install')) return json(429, { ok:false });
+      await bump(env, 'in');
+      return json(200, { ok:true });
+    }
     // 배포 확인용: 보드를 읽을 수 있는지와 찾은 섹션만 알려 줍니다(키·글 내용은 내보내지 않음).
     if (request.method === 'GET' && url.pathname === '/check') {
       if (!env.PADLET_API_KEY || !env.PADLET_BOARD_ID) return json(503, { ok:false, error:'not configured' });

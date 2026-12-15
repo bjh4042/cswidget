@@ -58,7 +58,7 @@ let settings = { schema:2, theme:'system', size:'normal', onTop:true, alertMode:
   morningSong:{ enabled:false, time:520 }, lastMorning:'', lastWeekly:'', videoNotified:null, usage:null,
   region:null, snowEffect:true, basket:[], snoozedUntil:'', lastBubble:'', tourStep:0,
   used:[], alertLog:{ date:'', list:[] }, periodNotified:[], busyQuiet:true,
-  chime:true, autoReport:true, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
+  chime:true, autoReport:true, installReported:false, colorTheme:'green', quietKind:'periods', timetable:{ ...custom.timetableDefaults }, categoryPrefs:{}, menuLayout:'', startView:'menu', shortcut:defaultShortcut };
 let panelReady = false;
 let badgeReady = false;
 let mode = '';
@@ -1505,6 +1505,21 @@ function scrub(text) {
     .replace(/file:\/\/\/[^\s"')]+/gi, (match) => `file:///…/${match.split(/[\\/]/).pop()}`)
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(메일 주소)');
 }
+// 설치 통계: 새로 설치한 수업서랍이 처음 켜질 때 한 번만 '설치됨'을 셉니다(버전만, 이름·번호 없음). 보내지 못하면 다음에 켤 때 다시.
+function reportInstalled() {
+  if (settings.installReported || smokeFile || !app.isPackaged) return;
+  const { endpoint } = reportConfig();
+  if (!endpoint) return;
+  const request = net.request({ url:endpoint.replace(/\/report$/, '/installed'), method:'POST', redirect:'error' });
+  request.setHeader('content-type', 'application/json');
+  request.setHeader('user-agent', `ChamssaemLessonKit/${app.getVersion()} (Windows)`);
+  request.on('response', (response) => {
+    response.on('data', () => {});
+    response.on('end', () => { if (response.statusCode === 200) { updateSettings({installReported:true}); log.info('install counted'); } });
+  });
+  request.on('error', () => {});
+  request.end(JSON.stringify({ version:app.getVersion() }));
+}
 function postReport(report) {
   const { endpoint } = reportConfig();
   if (!endpoint) return Promise.resolve({ ok:false, status:0 });
@@ -1723,6 +1738,7 @@ function showAbout() {
       '참쌤스쿨 블로그, 공식 유튜브, 참코딩 수업 앱, 차곡차곡 노래를 날짜와 학년에 맞춰 추천하는 교사용 도우미입니다.',
       '',
       '■ 개인정보: 이름·학교·연락처 등 개인정보를 모으거나 보내지 않습니다. 회원가입·로그인이 없습니다.',
+      '■ 설치 통계: 새로 설치한 뒤 처음 켤 때 한 번만 "설치됨"(버전만)을 보내 설치 수를 셉니다. 이름·번호 등 컴퓨터를 알아볼 수 있는 값은 보내지 않습니다.',
       '■ 오류 알리기: 오류가 나면 버전·윈도우·오류 내용만 참쌤스쿨 패들렛에 보냅니다(이름·파일 경로는 지움). 설정 → 도움에서 끌 수 있습니다. 직접 보낸 제보는 적은 내용 그대로 패들렛에 올라갑니다.',
       '■ 통신하는 곳: chamssaem.com(블로그·첨부파일), www.chamssaem.kr(참코딩 앱 목록), YouTube(영상·재생목록)'
         + (settings.region ? ', Open-Meteo(고른 지역의 날씨, 시 단위 좌표만 보냄)' : '')
@@ -2266,7 +2282,10 @@ function startApp() {
     settingsPath = path.join(app.getPath('userData'),'settings.json');
     log.info(`start ${app.getVersion()} ${portablePath ? 'portable' : app.isPackaged ? 'installed' : 'dev'}`);
     const saved = readSettings();
+    // 새로 설치: 설정 파일이 처음 생기는 컴퓨터. 예전부터 쓰던 컴퓨터(업데이트)는 새 설치로 세지 않습니다.
+    const freshInstall = Object.keys(saved).length === 0;
     settings = { ...settings, ...saved, schema:2 };
+    if (!freshInstall && saved.installReported === undefined) settings.installReported = true;
     delete settings.migratedFrom;
     if (!['daily','changes','off'].includes(saved.alertMode)) settings.alertMode = saved.daily === false ? 'off' : 'daily';
     // 0.13: 말풍선은 '아침 한 번' 아니면 '끄기'만 둡니다.
@@ -2361,6 +2380,7 @@ function startApp() {
       if (!mode) notifyToday();
     }, 60000);
     if (smokeFile) { runSmokeTest(); return; }
+    setTimeout(reportInstalled, 20000);
     busyScreen = watchBusyScreen({ log, onChange:(busy) => { if (!busy && !mode) notifyToday(); } });
     app.once('will-quit', () => busyScreen?.stop());
     setupAutoUpdater();
