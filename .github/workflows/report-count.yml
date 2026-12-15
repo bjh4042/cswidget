@@ -1,0 +1,39 @@
+# 점검용: 패들렛에 올라온 제보 수를 섹션별로 셉니다. 저장소가 공개라 글 내용은 기록에 남기지 않고 수와 시각만 보여 줍니다.
+name: report-count
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 섹션별 제보 수
+        env:
+          PADLET_API_KEY: ${{ secrets.PADLET_API_KEY }}
+        run: |
+          curl -sS -H "X-API-KEY: $PADLET_API_KEY" -H 'accept: application/vnd.api+json' \
+            'https://api.padlet.dev/v1/boards/s026dd245f4x2yvlob39?include=posts,sections' -o board.json
+          node -e '
+            const data = JSON.parse(require("fs").readFileSync("board.json", "utf8"));
+            const included = data.included ?? [];
+            const sections = new Map(included.filter((x) => x.type === "section").map((s) => [s.id, s.attributes?.title ?? s.id]));
+            const posts = included.filter((x) => x.type === "post");
+            const rows = new Map();
+            for (const p of posts) {
+              const sid = p.relationships?.section?.data?.id ?? p.attributes?.sectionId;
+              const name = sections.get(sid) ?? "(섹션 없음)";
+              const subject = String(p.attributes?.content?.subject ?? "");
+              const kind = (subject.match(/^(🔴 자동 오류|🐞 오류 제보|💡 개선 제안|💬 기타 의견)/) ?? ["직접 쓴 글"])[0];
+              const test = /\[시험\]/.test(String(p.attributes?.content?.body ?? "") + subject) ? " (시험)" : "";
+              const key = `${name} · ${kind}${test}`;
+              const at = p.attributes?.createdAt ?? "";
+              const row = rows.get(key) ?? { count:0, last:"" };
+              row.count += 1; if (at > row.last) row.last = at;
+              rows.set(key, row);
+            }
+            const lines = [`전체 글 ${posts.length}개`, ...[...rows].map(([k, r]) => `${k}: ${r.count}개 (마지막 ${r.last})`)];
+            console.log(lines.join("\n"));
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.map((l) => `- ${l}`).join("\n") + "\n");
+          '
