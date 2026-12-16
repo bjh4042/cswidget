@@ -47,24 +47,25 @@
         <button type="button" id="expand" class="quiet">메뉴</button>
         <button type="button" id="snooze" class="quiet" title="이번 주 일요일까지 말풍선을 띄우지 않아요">이번 주는 그만</button>
       </div>
+      <div id="more-picks" class="more-picks" aria-label="오늘 추천 더" hidden></div>
     </div>
     <!-- 1번: 메뉴는 오늘 추천 카드 + 알림 줄 + 큰 탭 셋 + 검색창 -->
     <!-- 10번: 처음 둘러보기(세 단계) -->
     <div id="tour" class="tour" hidden><p id="tour-text"></p><div class="tour-actions"><span id="tour-step"></span><button type="button" id="tour-skip" class="ghost">그만 보기</button><button type="button" id="tour-next" class="primary">다음</button></div></div>
     <div id="info-lines" class="info-lines">
       <button type="button" id="basket-line" class="info-line basket-line" hidden></button>
+      <button type="button" id="fresh-line" class="info-line fresh-line" hidden></button>
       <button type="button" id="alerts-line" class="info-line alerts-line" hidden></button>
       <button type="button" id="upcoming-line" class="info-line" hidden></button>
       <button type="button" id="newterm-line" class="info-line newterm-line" hidden></button>
     </div>
     <nav id="quick" aria-label="간편 메뉴" hidden>
-      <div class="big-tabs">
+      <div class="big-tabs slim" aria-label="더 보기">
         <button type="button" data-group="week" data-scope="rec"><strong>추천</strong><small>이번 주 · 날짜별 · 계기 · 교과</small></button>
         <button type="button" data-group="blog" data-scope="res"><strong>자료</strong><small>블로그 · 영상 · 앱 · 노래</small></button>
         <button type="button" data-group="basket" data-scope="mine"><strong>내 자료</strong><small>바구니 · 최근 · 즐겨찾기</small></button>
       </div>
       <button type="button" id="search-open" class="search-open"><span>찾는 자료를 적어 주세요</span><kbd>Ctrl+Alt+K</kbd></button>
-      <p class="menu-hint">로고를 두 번 누르면 바로 검색 · 오른쪽 클릭은 설정</p>
     </nav>
     <div id="expanded" hidden>
       <p id="reply" class="subtitle" aria-live="polite"></p><span id="you" hidden></span>
@@ -119,6 +120,7 @@
       </footer>
     </div>
   </section>
+  <div id="undo-toast" class="undo-toast" role="status" hidden><span id="undo-text"></span><button type="button" id="undo-button">되돌리기</button><button type="button" id="undo-close" class="undo-x" aria-label="닫기">×</button></div>
 </div>
 </body>
 </html>

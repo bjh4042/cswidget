@@ -75,3 +75,12 @@ main { padding-bottom: 84px; }
   font-weight: 800; cursor: pointer; }
 .save:disabled { background: var(--line); color: var(--muted); cursor: default; }
 .quiet:disabled { opacity: .45; cursor: default; }
+
+/* 1.7 기본 / 자세히: 자주 쓰는 설정만 먼저 보여요 */
+header > div { flex: 1; }
+.more-settings { flex-shrink: 0; }
+body:not(.show-all) .adv { display: none !important; }
+body.show-all .more-bottom { display: none; }
+.more-bottom { display: block; width: 100%; margin-top: 16px; min-height: 42px; border: 1px dashed var(--line); border-radius: 10px;
+  background: var(--soft); color: var(--accent); font-weight: 700; cursor: pointer; }
+.more-bottom:hover { background: var(--hover); }

@@ -72,3 +72,17 @@ test('1.6.2 설치 통계: 내려받기는 링크 미리보기를 빼고 세고,
   assert.equal(data.downloads.total, 1);
   assert.equal(data.installs.total, 1);
 });
+
+test('1.7 화면 정리: 되돌리기·씀 지우기 명령이 패널에서 통하고, 설정에 기본/자세히가 있음', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const preload = fs.readFileSync(path.join(root, 'panel-preload.cjs'), 'utf8');
+  assert.match(preload, /'undo'/); assert.match(preload, /'unused'/);
+  const main = fs.readFileSync(path.join(root, 'main.cjs'), 'utf8');
+  assert.match(main, /action === 'undo'/); assert.match(main, /morePicks:/);
+  const html = fs.readFileSync(path.join(root, 'web/settings.html'), 'utf8');
+  assert.match(html, /id="more-settings"/);
+  assert.ok((html.match(/class="adv /g) ?? []).length >= 15);
+  const panel = fs.readFileSync(path.join(root, 'web/panel.html'), 'utf8');
+  assert.match(panel, /id="undo-toast"/); assert.match(panel, /id="more-picks"/);
+});

@@ -235,3 +235,25 @@ el('revert').addEventListener('click', () => { draft.clear(); apply(saved, true)
 window.addEventListener('beforeunload', (event) => { if (draft.size) { event.preventDefault(); event.returnValue = false; } });
 window.lessonSettings.changed(apply);
 window.lessonSettings.state().then(apply);
+
+// 1.7 기본 / 자세히: 처음엔 자주 쓰는 설정만 보이고, '자세히'를 누르면 모두 보여요(고른 것은 기억).
+(() => {
+  const top = el('more-settings');
+  const bottom = el('more-settings-bottom');
+  const count = document.querySelectorAll('.row.adv, section.adv .row, .link.adv').length;
+  let all = false;
+  try { all = localStorage.getItem('settings.showAll') === '1'; } catch { /* 저장소를 못 쓰면 기본만 */ }
+  const show = (next, scroll) => {
+    all = next;
+    document.body.classList.toggle('show-all', all);
+    top.textContent = all ? '간단히 ▴' : '자세히 ▾';
+    top.setAttribute('aria-expanded', String(all));
+    top.title = all ? '자주 쓰는 설정만 보기' : `설정 ${count}개 더 보기`;
+    bottom.textContent = `자세한 설정 ${count}개 더 보기 ▾`;
+    try { localStorage.setItem('settings.showAll', all ? '1' : '0'); } catch { /* 무시 */ }
+    if (scroll) scroll.scrollIntoView({ block:'start', behavior:'smooth' });
+  };
+  top.addEventListener('click', () => show(!all));
+  bottom.addEventListener('click', () => show(true, document.querySelector('main .adv')));
+  show(all);
+})();

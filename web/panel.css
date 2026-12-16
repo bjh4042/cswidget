@@ -332,3 +332,52 @@ footer .quiet { min-height: 30px; }
 .basket-period { min-height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; }
 .row-period { flex-shrink: 0; align-self: center; min-height: 30px; margin-right: 2px; max-width: 74px; }
 .alerts-line::before { content: none; }
+
+/* ── 1.7 화면 정리 ───────────────────────────────────────── */
+/* 첫 화면: 추천 카드 아래 다음 추천 두 개 */
+.more-picks { display: flex; flex-direction: column; gap: 2px; margin-top: -2px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.mini-pick { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 4px 6px; border: 0; border-radius: 9px; background: transparent; text-align: left; }
+.mini-pick:hover { background: var(--hover); }
+.mini-pick .thumbnail { width: 44px; height: 30px; border-radius: 6px; }
+.mini-pick .thumbnail .duration { display: none; }
+.mini-info { flex: 1; min-width: 0; }
+.mini-info strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; }
+.mini-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.mini-pick .action { flex-shrink: 0; width: 20px; text-align: center; color: var(--accent); }
+.fresh-line { background: #ffe9e9; color: #b3261e; }
+:root[data-theme=dark] .fresh-line { background: #3d2424; color: #ffb4ab; }
+/* 큰 탭 셋은 얇은 한 줄(더 보기)로 */
+.big-tabs.slim button { min-height: 38px; padding: 0 10px; align-items: center; justify-content: center; border-radius: 10px; }
+.big-tabs.slim strong { font-size: 13.5px; font-weight: 700; }
+.big-tabs.slim small { display: none; }
+
+/* 카드 버튼: [담기] + [⋯] */
+.put-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 700; }
+.put-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.put-btn:hover, .put-btn:focus-visible { border-color: var(--accent); color: var(--accent); }
+.put-btn.on { border-color: #f0c46b; background: #fff3dc; color: #8a5300; }
+.put-btn.on svg { fill: #ffd48a; }
+:root[data-theme=dark] .put-btn.on { border-color: #7a5a24; background: #3d3020; color: #ffd28a; }
+.icon-btn.dots { font-size: 18px; font-weight: 800; letter-spacing: 0; }
+.icon-btn.dots[aria-expanded=true] { background: var(--hover); color: var(--accent); }
+.fav-pill { flex-shrink: 0; color: #d9a514; font-size: 12px; }
+.row-menu { display: flex; flex-direction: column; gap: 1px; margin: 0 4px 6px auto; width: 210px; padding: 4px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--bg); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12); }
+.menu-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; font-size: 12.5px; font-weight: 600; text-align: left; }
+.menu-entry:hover, .menu-entry:focus-visible { background: var(--hover); color: var(--accent); }
+.menu-entry kbd { font: inherit; font-size: 10.5px; color: var(--faint); padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; }
+.menu-entry.star[aria-pressed=true] span { color: #b8860b; }
+
+/* 되돌리기 알림 */
+.undo-toast { position: absolute; left: 50%; bottom: 18px; z-index: 20; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 40px);
+  padding: 6px 6px 6px 14px; border-radius: 999px; background: #1f2a26; color: #fff; font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); transform: translateX(-50%); white-space: nowrap; }
+.undo-toast span { overflow: hidden; text-overflow: ellipsis; }
+.undo-toast button { flex-shrink: 0; min-height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: #8fe3b8; font-weight: 800; }
+.undo-toast button:hover { background: #ffffff1f; }
+.undo-toast .undo-x { padding: 0 8px; color: #ffffffaa; font-size: 15px; }
+.undo-toast.show { animation: toastup .22s ease-out; }
+@keyframes toastup { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .undo-toast.show { animation: none; } }

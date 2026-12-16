@@ -475,6 +475,29 @@ function statusInfo(state) {
   return { level:'ok', short:`${new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(Math.max(...checked))} 확인` };
 }
 
+function shortDayLabel(iso) {
+  const day = new Date(`${iso}T00:00:00Z`);
+  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}(${'일월화수목금토'[day.getUTCDay()]})`;
+}
+// 1.7 되돌리기: 바구니·즐겨찾기·씀 표시를 바꾸기 바로 전 값을 잠깐 기억해 둡니다.
+let undoInfo = null;
+function remember(key, text) { undoInfo = { key, value:settings[key], text, at:Date.now() }; }
+function undoView() {
+  return undoInfo && Date.now() - undoInfo.at < 6000 ? { text:undoInfo.text, token:undoInfo.at } : null;
+}
+// 1.7 첫 화면: 지금 추천 다음 두 개를 작게 더 보여 줍니다.
+function morePicks(view) {
+  if (specialPick || view.candidates.length < 2) return [];
+  const pick = (index) => view.candidates[(pickOffset + index) % view.candidates.length];
+  const out = [];
+  for (let index = 1; index < Math.min(3, view.candidates.length); index++) {
+    const item = pick(index);
+    out.push({ id:item.id, title:item.title, video:item.video, thumbnail:item.thumbnail, duration:item.duration,
+      timing:item.timing, topic:item.topic, app:item.app, song:item.song, playlist:item.playlist, resume:item.resume });
+  }
+  return out;
+}
+
 function currentPick(view) {
   if (pickDate !== view.date) { pickDate = view.date; pickOffset = 0; }
   return view.candidates.length ? view.candidates[pickOffset % view.candidates.length] : null;
@@ -577,7 +600,8 @@ function drawPanel() {
     chime:mode === 'bubble' && bubbleChime ? session : 0,
     updating:mode === 'bubble' && updateInfo.status === 'downloading',
     newTerm:view.groups.newterm.length ? { label:newTermSeason(view.date), count:view.groups.newterm.length } : null,
-    tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1
+    tourStep:settings.onboarded && settings.tourStep < 3 ? settings.tourStep : -1,
+    morePicks:mode === 'menu' ? morePicks(view) : [], undo:undoView()
   });
   focusRequest = null;
   searchRequest = null;
@@ -2055,8 +2079,11 @@ function makePanel() {
           ? settings.basket.map((entry) => entry === existing ? { ...entry, period } : entry)
           : existing ? settings.basket.filter((entry) => entry !== existing)
           : [{ key, date:day, added:Date.now(), ...(period ? { period } : {}), item:{ ...historyEntry(item, null).item, hashtags:item.hashtags, published:item.published } }, ...settings.basket];
+        const when = shortDayLabel(day);
+        remember('basket', existing && !(period && existing.period !== period) ? `${when} 바구니에서 뺐어요` : existing ? `${when} ${period}교시로 바꿨어요` : `${when}${period ? ` ${period}교시` : ''} 바구니에 담았어요`);
         updateSettings({basket:trimBasket(next, models.koreaDate())});
         drawPanel();
+        setTimeout(() => { if (undoInfo && !undoView()) drawPanel(); }, 6100);
       }
     }
     // 2번: 바구니 안에서 교시 바꾸기('교시|항목', 0이면 교시 없음)
@@ -2079,6 +2106,8 @@ function makePanel() {
     if (action === 'unbasket' && typeof id === 'string') {
       const item = todayView().items.get(id);
       if (item?.basketKey) {
+        remember('basket', `${shortDayLabel(item.basketDate)} 바구니에서 뺐어요`);
+        setTimeout(() => { if (undoInfo && !undoView()) drawPanel(); }, 6100);
         updateSettings({basket:settings.basket.filter((entry) => !(entry.key === item.basketKey && entry.date === item.basketDate))});
         drawPanel();
       }
@@ -2107,9 +2136,29 @@ function makePanel() {
     if (action === 'favorite' && typeof id === 'string') {
       const item = todayView().items.get(id);
       if (item) {
+        remember('favorites', item.favorite ? '즐겨찾기에서 뺐어요' : '즐겨찾기에 넣었어요');
+        setTimeout(() => { if (undoInfo && !undoView()) drawPanel(); }, 6100);
         updateSettings({favorites:toggleFavorite(settings.favorites,item)});
         drawPanel();
       }
+    }
+    // 1.7 '✓ 씀' 표시 지우기
+    if (action === 'unused' && typeof id === 'string') {
+      const item = todayView().items.get(id);
+      if (item?.used) {
+        const key = recordKey(item);
+        remember('used', '씀 표시를 지웠어요');
+        setTimeout(() => { if (undoInfo && !undoView()) drawPanel(); }, 6100);
+        updateSettings({used:settings.used.filter((entry) => entry.key !== key)});
+        drawPanel();
+      }
+    }
+    // 1.7 되돌리기(알림이 뜬 뒤 15초 안)
+    if (action === 'undo' && undoInfo && Date.now() - undoInfo.at < 15000) {
+      const { key, value } = undoInfo;
+      undoInfo = null;
+      if (['basket','favorites','used'].includes(key) && Array.isArray(value)) updateSettings({[key]:value});
+      drawPanel();
     }
     if (action === 'date' && group === 'date' && (id === '' || models.validLessonDate(id))) {
       lessonDate = id;

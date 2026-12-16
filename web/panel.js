@@ -210,6 +210,7 @@ function itemRow(item) {
     pill.title = `${shortDay(item.used)}에 썼어요`;
     headline.append(pill);
   }
+  if (item.favorite) headline.append(Object.assign(textNode('span','★','fav-pill'),{title:'즐겨찾기한 자료'}));
   for (const tag of tags) headline.append(textNode('span',tag,'tag-pill'));
   headline.append(textNode('strong',rest));
   const data = [item.timing,item.part ? `${item.part}편` : '',item.mediaType ?? item.subject,item.origin,
@@ -222,23 +223,27 @@ function itemRow(item) {
   button.append(thumbnail(item),info,action);
   button.addEventListener('click',() => window.lessonPanel.command('open',item.id));
 
-  const star = iconButton(item.favorite ? '★' : '☆','star',item.favorite ? '즐겨찾기 해제 (F)' : '즐겨찾기에 추가 (F)',
-    () => { thumpLater(`.star[data-favorite="${CSS.escape(item.id)}"]`); window.lessonPanel.command('favorite',item.id); });
+  // 1.7: 카드 버튼은 [담기]와 [⋯] 둘만. 즐겨찾기·QR·미리보기·씀 지우기는 ⋯ 안에 있어요(단축키 F·Q·→는 그대로).
+  const star = menuEntry(item.favorite ? '★ 즐겨찾기 빼기' : '☆ 즐겨찾기','star','F',
+    () => window.lessonPanel.command('favorite',item.id));
   star.dataset.favorite = item.id;
   star.setAttribute('aria-pressed',String(Boolean(item.favorite)));
-  const share = iconButton('qr','share','학생 기기로 QR 공유 (Q)',() => window.lessonPanel.command('share',item.id));
+  const share = menuEntry('QR로 학생 기기에 보내기','share','Q',() => window.lessonPanel.command('share',item.id));
   share.dataset.share = item.id;
   // 7번: 수업 바구니 — 바구니 안에서는 빼기, 밖에서는 날짜를 골라 담기
   const inBasket = view.group === 'basket';
   const basketDays = item.basket ?? [];
   const chooser = textNode('div',null,'basket-pick');
   chooser.hidden = true;
-  const basket = iconButton('basket',`basket${basketDays.length || inBasket ? ' on' : ''}`,
-    inBasket ? '바구니에서 빼기 (B)' : basketDays.length ? `바구니에 담음: ${basketDays.map(shortDay).join(', ')} (B)` : '수업 바구니에 담기 (B)',() => {
-      if (inBasket) { window.lessonPanel.command('unbasket',item.id); return; }
-      chooser.hidden = !chooser.hidden;
-      if (!chooser.hidden) chooser.querySelector('button')?.focus();
-    });
+  const basket = textNode('button',inBasket ? '빼기' : basketDays.length ? '담음' : '담기',`put-btn basket${basketDays.length || inBasket ? ' on' : ''}`);
+  basket.type = 'button';
+  basket.title = inBasket ? '바구니에서 빼기 (B)' : basketDays.length ? `바구니에 담음: ${basketDays.map(shortDay).join(', ')} (B)` : '수업 바구니에 담기 (B)';
+  basket.prepend(svgIcon('basket'));
+  basket.addEventListener('click',() => {
+    if (inBasket) { window.lessonPanel.command('unbasket',item.id); return; }
+    chooser.hidden = !chooser.hidden;
+    if (!chooser.hidden) chooser.querySelector('button')?.focus();
+  });
   basket.dataset.basket = item.id;
   if (!inBasket) {
     chooser.append(textNode('span','언제 쓸까요?','basket-ask'));
@@ -267,12 +272,12 @@ function itemRow(item) {
   details.id = `details-${CSS.escape(item.id).replace(/[^\w-]/g,'_')}`;
   const open = expandedIds.has(item.id);
   details.hidden = !open;
-  const more = iconButton('chevron','more',open ? '미리보기 접기' : '미리보기 펼치기',() => {
+  const more = menuEntry(open ? '자세히 접기' : '자세히 보기','more','→',() => {
     if (expandedIds.has(item.id)) expandedIds.delete(item.id); else expandedIds.add(item.id);
     const now = expandedIds.has(item.id);
     details.hidden = !now;
     more.setAttribute('aria-expanded',String(now));
-    more.title = now ? '미리보기 접기' : '미리보기 펼치기';
+    more.firstChild.textContent = now ? '자세히 접기' : '자세히 보기';
   });
   more.dataset.more = item.id;
   more.setAttribute('aria-expanded',String(open));
@@ -297,9 +302,61 @@ function itemRow(item) {
     period.addEventListener('change',() => window.lessonPanel.command('basketPeriod',`${period.value || 0}|${item.id}`));
     top.append(period);
   }
-  top.append(basket,star,share,more);
-  line.append(top,chooser,details);
+  const menu = textNode('div',null,'row-menu');
+  menu.hidden = true;
+  menu.setAttribute('role','menu');
+  menu.append(star,share,more);
+  if (item.used) menu.append(menuEntry('✓ 씀 표시 지우기','unused','',() => window.lessonPanel.command('unused',item.id)));
+  const dots = iconButton('⋯','dots','더 보기: 즐겨찾기 · QR · 자세히',(event) => {
+    event.stopPropagation();
+    const opening = menu.hidden;
+    closeRowMenus();
+    menu.hidden = !opening;
+    dots.setAttribute('aria-expanded',String(opening));
+    if (opening) menu.querySelector('button')?.focus();
+  });
+  dots.setAttribute('aria-haspopup','menu');
+  dots.setAttribute('aria-expanded','false');
+  top.append(basket,dots);
+  line.append(top,menu,chooser,details);
   return line;
+}
+
+function menuEntry(text, className, key, onClick) {
+  const button = textNode('button',null,`menu-entry ${className}`);
+  button.type = 'button';
+  button.setAttribute('role','menuitem');
+  button.append(textNode('span',text));
+  if (key) button.append(textNode('kbd',key));
+  button.addEventListener('click',(event) => {
+    // 단축키(F·Q·→)로 누를 때는 메뉴를 열지 않고 바로 움직입니다.
+    onClick(event);
+    if (!button.classList.contains('more')) closeRowMenus();
+  });
+  return button;
+}
+function closeRowMenus() {
+  for (const box of document.querySelectorAll('.row-menu:not([hidden])')) box.hidden = true;
+  for (const dots of document.querySelectorAll('.dots[aria-expanded=true]')) dots.setAttribute('aria-expanded','false');
+}
+document.addEventListener('click',(event) => { if (!event.target.closest?.('.row-menu')) closeRowMenus(); });
+
+// 1.7 되돌리기 알림: "바구니에서 뺐어요 · 되돌리기" 5초
+let toastToken = 0;
+let toastTimer;
+function renderToast() {
+  const toast = el('undo-toast');
+  const undo = view?.undo;
+  if (!undo || view.mode === 'bubble') { if (!undo) { toast.hidden = true; toastToken = 0; } return; }
+  if (undo.token === toastToken) return;
+  toastToken = undo.token;
+  el('undo-text').textContent = undo.text;
+  toast.hidden = false;
+  toast.classList.remove('show');
+  void toast.offsetWidth;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
 function periodSelect(empty) {
@@ -708,9 +765,16 @@ function applyView(next) {
   // 4번: 새 학기·학년 마무리 시기에만 나오는 한 줄
   el('newterm-line').hidden = !menu || !view.newTerm;
   el('newterm-line').textContent = view.newTerm ? `${view.newTerm.label} 자료 ${view.newTerm.count}개 ›` : '';
+  // 1.7 첫 화면: 새 자료 한 줄(가장 많이 올라온 곳으로)
+  const newest = ['blog','youtube','tools','songs'].map((key) => [key, view.counts?.[key] ?? 0]).sort((a,b) => b[1]-a[1])[0];
+  el('fresh-line').hidden = !menu || !view.newTotal;
+  el('fresh-line').dataset.group = newest?.[0] ?? 'blog';
+  el('fresh-line').textContent = view.newTotal ? `새로 올라온 자료 ${view.newTotal}개 ›` : '';
+  renderMorePicks(menu);
+  renderToast();
   el('alerts-line').hidden = !menu || !view.alertCount;
   el('alerts-line').textContent = view.alertCount ? `🔔 오늘 알림 ${view.alertCount}개 다시 보기 ›` : '';
-  el('info-lines').hidden = !menu || (el('basket-line').hidden && el('upcoming-line').hidden && el('newterm-line').hidden && el('alerts-line').hidden);
+  el('info-lines').hidden = !menu || (el('basket-line').hidden && el('fresh-line').hidden && el('upcoming-line').hidden && el('newterm-line').hidden && el('alerts-line').hidden);
   // 10번: 처음 둘러보기
   const tourText = ['오늘 날짜에 맞는 자료를 골라 두었어요. 카드를 누르거나 ▶를 눌러 바로 써 보세요.',
     '자료 옆 바구니를 누르고 수업 날짜를 고르면, 그날 아침에 알려 드려요. (내 자료 → 수업 바구니)',
@@ -821,8 +885,8 @@ function applyView(next) {
     list.scrollTop = scrollTop;
     if (!differentView) {
       const target = (previousFocus && list.querySelector(`.row[data-item="${CSS.escape(previousFocus)}"]`))
-        || (previousStar && list.querySelector(`.star[data-favorite="${CSS.escape(previousStar)}"]`))
-        || (previousMore && list.querySelector(`.more[data-more="${CSS.escape(previousMore)}"]`));
+        || (previousStar && list.querySelector(`.row[data-item="${CSS.escape(previousStar)}"]`))
+        || (previousMore && list.querySelector(`.row[data-item="${CSS.escape(previousMore)}"]`));
       target?.focus({preventScroll:true});
     }
   }
@@ -837,6 +901,27 @@ function applyView(next) {
   } else if (menu && differentView) (choices.find((button) => button.dataset.group === previous?.group && previous?.mode === 'list') ?? choices[0]).focus();
   // 메뉴는 내용 높이를 재서 창 크기를 맞춥니다. 글꼴을 다 받은 뒤 한 번 더 잽니다.
   if (menu) measureMenu();
+}
+
+// 1.7 첫 화면 '오늘': 추천 카드 아래에 다음 추천 두 개를 작은 줄로
+function renderMorePicks(menu) {
+  const box = el('more-picks');
+  const picks = menu ? (view.morePicks ?? []) : [];
+  box.hidden = !picks.length || el('today').hidden;
+  const signature = picks.map((pick) => pick.id).join('|');
+  if (box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  box.replaceChildren(...picks.map((pick) => {
+    const button = textNode('button',null,'mini-pick');
+    button.type = 'button';
+    const { rest } = splitPrefix(pick.title);
+    const info = textNode('span',null,'mini-info');
+    info.append(textNode('strong',rest),textNode('small',[pick.timing || pick.topic, kindNames[kindOf(pick)]].filter(Boolean).join(' · ')));
+    button.append(thumbnail(pick),info,textNode('span',actionOf(pick)[0],'action'));
+    button.title = `${pick.title} — ${actionOf(pick)[1]}`;
+    button.addEventListener('click',() => window.lessonPanel.command('open',pick.id));
+    return button;
+  }));
 }
 
 // 1.3 메뉴 순서·보이기(설정 → 메뉴): 한 마디 · 오늘 추천 · 알림 줄 · 큰 탭 · 검색창
@@ -906,6 +991,9 @@ el('tour-skip').addEventListener('click',() => window.lessonPanel.command('tour'
 el('basket-qr').addEventListener('click',() => window.lessonPanel.command('shareBasket',view?.date ?? ''));
 el('basket-play').addEventListener('click',() => window.lessonPanel.command('playBasket',view?.date ?? ''));
 el('alerts-line').addEventListener('click',() => window.lessonPanel.command('browse','alerts'));
+el('fresh-line').addEventListener('click',(event) => window.lessonPanel.command('browse',event.currentTarget.dataset.group || 'blog'));
+el('undo-button').addEventListener('click',() => { el('undo-toast').hidden = true; window.lessonPanel.command('undo'); });
+el('undo-close').addEventListener('click',() => { el('undo-toast').hidden = true; });
 el('search-open').addEventListener('click',() => window.lessonPanel.command('search',''));
 el('refresh').addEventListener('click',() => window.lessonPanel.command('refresh'));
 el('snooze').addEventListener('click',() => window.lessonPanel.command('snooze'));
@@ -929,6 +1017,13 @@ window.addEventListener('keydown',(event) => {
   if (event.isComposing) return;
   const active = document.activeElement;
   const typing = active?.matches?.('input, select, textarea');
+  if (event.key === 'Escape' && document.querySelector('.row-menu:not([hidden])')) {
+    event.preventDefault();
+    const line = document.querySelector('.row-menu:not([hidden])').closest('li');
+    closeRowMenus();
+    line?.querySelector('.dots')?.focus();
+    return;
+  }
   if (event.key === 'Escape') {
     event.preventDefault();
     window.lessonPanel.command(view?.mode === 'list' ? 'back' : 'close');
@@ -940,11 +1035,13 @@ window.addEventListener('keydown',(event) => {
     const line = active?.closest('.row-line');
     if (line && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const key = event.key.toLowerCase();
-      if (key === 'f') { event.preventDefault(); line.querySelector('.star')?.click(); return; }
-      if (key === 'q') { event.preventDefault(); line.querySelector('.share')?.click(); return; }
-      if (key === 'b') { event.preventDefault(); line.querySelector('.basket')?.click(); return; }
+      // ⋯ 안의 단추도 같은 줄(li) 안에 있어요.
+      const item = line.closest('li');
+      if (key === 'f') { event.preventDefault(); item.querySelector('.star')?.click(); return; }
+      if (key === 'q') { event.preventDefault(); item.querySelector('.share')?.click(); return; }
+      if (key === 'b') { event.preventDefault(); item.querySelector('.basket')?.click(); return; }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        const more = line.querySelector('.more');
+        const more = item.querySelector('.more');
         if ((more.getAttribute('aria-expanded') === 'true') !== (event.key === 'ArrowRight')) more.click();
         event.preventDefault();
         return;
